@@ -1,102 +1,72 @@
-# TrikaDeveloperStore
+# Trika Developer Store
 
-<a alt="Nx logo" href="https://nx.dev" target="_blank" rel="noreferrer"><img src="https://raw.githubusercontent.com/nrwl/nx/master/images/nx-logo.png" width="45"></a>
+A storefront that renders every request from the store's saved selection (site purpose, stack, pages, template) and its published pages. VTEX and Kibo are supported first. New platforms are added as adapters.
 
-✨ Your new, shiny [Nx workspace](https://nx.dev) is ready ✨.
+## Run it
 
-[Learn more about this workspace setup and its capabilities](https://nx.dev/nx-api/next?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or run `npx nx graph` to visually explore what was created. Now, let's get you up to speed!
-
-## Run tasks
-
-To run the dev server for your app, use:
-
-```sh
-npx nx dev storefront
+```bash
+pnpm install
+npx nx build @trika/storefront
+cd apps/storefront && npx next start -p 3000
 ```
 
-To create a production bundle:
+Open http://localhost:3000. Switch stores with `?store=<id>`:
 
-```sh
-npx nx build storefront
+| Store | Stack | Template |
+| --- | --- | --- |
+| `atelier-demo` | Mock catalog | Atelier (sidebar filters) |
+| `street-demo` | Mock catalog | Street (full-width) |
+| `vtex-demo` | VTEX | Street |
+| `kibo-demo` | Kibo | Atelier |
+
+For `vtex-demo` and `kibo-demo`, add the env variables named in `apps/storefront/data/stores.json` (for example `VTEX_ACCOUNT`, or `KIBO_API_HOST`, `KIBO_AUTH_HOST`, `KIBO_CLIENT_ID` and `KIBO_SHARED_SECRET`) to `apps/storefront/.env.local`.
+
+## Structure
+
+```
+apps/storefront        Next.js app: store resolution, page store, data resolution, routes
+packages/commerce-sdk  Common model, adapter interface, adapter registry      (type:sdk)
+packages/adapter-*     mock, vtex, kibo                                       (type:adapter)
+packages/page-schema   Zod schemas: store config, pages, sections, templates (type:schema)
+packages/components    Component registry and page renderer                  (type:ui)
+packages/templates     Sample templates as data                              (type:template)
 ```
 
-To see all available targets to run for a project, run:
+## How a request renders
 
-```sh
-npx nx show project storefront
-```
+1. `proxy.ts` works out the store (`?store`, cookie or hostname) and passes it on as `x-store-id`.
+2. `lib/site-store.ts` loads the latest published version of the site (`data/sites/<store>/v<n>.json`). On a store's first request, it creates version 1 from the store's template.
+3. `lib/resolve.ts` matches the URL to a page the store selected, then loads each section's data through the store's adapter.
+4. `PageRenderer` places the sections in the page layout (full-width, sidebar or grid).
 
-These targets are either [inferred automatically](https://nx.dev/concepts/inferred-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or defined in the `project.json` or `package.json` files.
+Publishing writes a new version file, and the next request shows it. No rebuild or restart is needed. `rollback()` republishes an older version.
 
-[More about running tasks in the docs &raquo;](https://nx.dev/features/run-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+## Routes
 
-## Add new projects
+`/` home · `/c/<category>` PLP · `/p/<product>` PDP · `/search?q=` search · `/cart` cart · content pages by path (e.g. `/about`)
 
-While you could add new projects to your workspace manually, you might want to leverage [Nx plugins](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) and their [code generation](https://nx.dev/features/generate-code?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) feature.
+## Layer rules
 
-Use the plugin's generator to create new projects.
+`@nx/enforce-module-boundaries` in `eslint.config.mjs` enforces these rules:
 
-To generate a new application, use:
+- `type:ui` may use only `type:sdk` and `type:schema`, never an adapter.
+- `type:adapter` may use only `type:sdk`.
+- Only the app (`type:app`) knows which platform is in use.
 
-```sh
-npx nx g @nx/next:app demo
-```
+Run `npx nx run-many -t lint` to check.
 
-To generate a new library, use:
+## Add a platform
 
-```sh
-npx nx g @nx/react:lib mylib
-```
+1. `npx nx g @nx/js:library packages/adapter-<name> --bundler=none --tags=type:adapter`
+2. Implement `CommerceAdapter` from `@trika/commerce-sdk`.
+3. Register it in `apps/storefront/lib/stores.ts`.
 
-You can use `npx nx list` to get a list of installed plugins. Then, run `npx nx list <plugin-name>` to learn about more specific capabilities of a particular plugin. Alternatively, [install Nx Console](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) to browse plugins and generators in your IDE.
+## Status
 
-[Learn more about Nx plugins &raquo;](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) | [Browse the plugin registry &raquo;](https://nx.dev/plugin-registry?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Set up CI!
-
-### Step 1
-
-To connect to Nx Cloud, run the following command:
-
-```sh
-npx nx connect
-```
-
-Connecting to Nx Cloud ensures a [fast and scalable CI](https://nx.dev/ci/intro/why-nx-cloud?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) pipeline. It includes features such as:
-
-- [Remote caching](https://nx.dev/ci/features/remote-cache?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task distribution across multiple machines](https://nx.dev/ci/features/distribute-task-execution?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Automated e2e test splitting](https://nx.dev/ci/features/split-e2e-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task flakiness detection and rerunning](https://nx.dev/ci/features/flaky-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-### Step 2
-
-Use the following command to configure a CI workflow for your workspace:
-
-```sh
-npx nx g ci-workflow
-```
-
-[Learn more about Nx on CI](https://nx.dev/ci/intro/ci-with-nx#ready-get-started-with-your-provider?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Install Nx Console
-
-Nx Console is an editor extension that enriches your developer experience. It lets you run tasks, generate code, and improves code autocompletion in your IDE. It is available for VSCode and IntelliJ.
-
-[Install Nx Console &raquo;](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Useful links
-
-Learn more:
-
-- [Learn more about this workspace setup](https://nx.dev/nx-api/next?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Learn about Nx on CI](https://nx.dev/ci/intro/ci-with-nx?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Releasing Packages with Nx release](https://nx.dev/features/manage-releases?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [What are Nx plugins?](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-And join the Nx community:
-
-- [Discord](https://go.nx.dev/community)
-- [Follow us on X](https://twitter.com/nxdevtools) or [LinkedIn](https://www.linkedin.com/company/nrwl)
-- [Our Youtube channel](https://www.youtube.com/@nxdevtools)
-- [Our blog](https://nx.dev/blog?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+| Area | State |
+| --- | --- |
+| Mock adapter | Working end to end, including the cart |
+| VTEX adapter | Catalog, Intelligent Search and the orderForm cart are written but not yet tested against a live account |
+| Kibo adapter | Catalog and search are written but not yet tested. Creating a cart needs shopper auth (next phase) |
+| Checkout | Not started |
+| Page builder UI and setup wizard | Next phase. The page store already supports publish and rollback |

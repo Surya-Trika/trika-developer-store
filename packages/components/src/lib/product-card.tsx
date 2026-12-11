@@ -1,0 +1,22 @@
+import { formatMoney, type Product } from '@trika/commerce-sdk';
+
+export function ProductCard({ product }: { product: Product }) {
+  const image = product.images[0];
+  return (
+    <a className="ts-card" href={`/p/${product.slug}`}>
+      <div className="ts-card__media">
+        {image ? <img src={image.url} alt={image.alt} loading="lazy" /> : <div className="ts-card__placeholder" />}
+        {!product.inStock && <span className="ts-badge">Sold out</span>}
+        {product.inStock && product.listPrice && <span className="ts-badge ts-badge--sale">Sale</span>}
+      </div>
+      <div className="ts-card__body">
+        {product.brand && <span className="ts-card__brand">{product.brand}</span>}
+        <span className="ts-card__name">{product.name}</span>
+        <span className="ts-price">
+          {formatMoney(product.price)}
+          {product.listPrice && <s className="ts-price__list">{formatMoney(product.listPrice)}</s>}
+        </span>
+      </div>
+    </a>
+  );
+}

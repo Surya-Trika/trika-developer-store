@@ -17,6 +17,9 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.3.1(react@19.3.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.0
@@ -87,6 +90,27 @@ importers:
 
   apps/storefront:
     dependencies:
+      '@trika/adapter-kibo':
+        specifier: workspace:*
+        version: link:../../packages/adapter-kibo
+      '@trika/adapter-mock':
+        specifier: workspace:*
+        version: link:../../packages/adapter-mock
+      '@trika/adapter-vtex':
+        specifier: workspace:*
+        version: link:../../packages/adapter-vtex
+      '@trika/commerce-sdk':
+        specifier: workspace:*
+        version: link:../../packages/commerce-sdk
+      '@trika/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@trika/page-schema':
+        specifier: workspace:*
+        version: link:../../packages/page-schema
+      '@trika/templates':
+        specifier: workspace:*
+        version: link:../../packages/templates
       next:
         specifier: ~16.4.1
         version: 16.4.6(@babel/core@7.29.19)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -96,6 +120,63 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.3.1(react@19.3.1)
+      server-only:
+        specifier: ^0.0.1
+        version: 0.0.1
+      zod:
+        specifier: ^4.1.0
+        version: 4.6.7
+
+  packages/adapter-kibo:
+    dependencies:
+      '@trika/commerce-sdk':
+        specifier: workspace:*
+        version: link:../commerce-sdk
+
+  packages/adapter-mock:
+    dependencies:
+      '@trika/commerce-sdk':
+        specifier: workspace:*
+        version: link:../commerce-sdk
+
+  packages/adapter-vtex:
+    dependencies:
+      '@trika/commerce-sdk':
+        specifier: workspace:*
+        version: link:../commerce-sdk
+
+  packages/commerce-sdk: {}
+
+  packages/components:
+    dependencies:
+      '@trika/commerce-sdk':
+        specifier: workspace:*
+        version: link:../commerce-sdk
+      '@trika/page-schema':
+        specifier: workspace:*
+        version: link:../page-schema
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      zod:
+        specifier: ^4.1.0
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.3
+
+  packages/page-schema:
+    dependencies:
+      zod:
+        specifier: ^4.1.0
+        version: 4.6.7
+
+  packages/templates:
+    dependencies:
+      '@trika/page-schema':
+        specifier: workspace:*
+        version: link:../page-schema
 
 packages:
 
@@ -3791,6 +3872,9 @@ packages:
   serialize-javascript@7.1.5:
     resolution: {integrity: sha512-8YxzXvpSvNitephSjF3hUd6xaNJJx8IPXFldxorGn38OqGkRzzSjtzoa2R5BD54jZrZ7kIb3df+oeOzWXEQ+bw==}
     engines: {node: '>=20.0.0'}
+
+  server-only@0.0.1:
+    resolution: {integrity: sha512-qepMx2JxAa5jjfzxG79yPPq+8BuFToHd1hm7kI+Z4zAq1ftQiP7HcxMhDDItrbtwVeLg/cY2JnKnrcFkmiswNA==}
 
   set-function-length@1.2.2:
     resolution: {integrity: sha512-pgRc4hJ4/sNjWCSS9AmnS40x3bNMDTknHgL5UaMBTMyJnU90EgWh1Rz+MC9eFu4BuN/UwZjKQuY/1v3rM7HMfg==}
@@ -8421,6 +8505,8 @@ snapshots:
   semver@7.8.6: {}
 
   serialize-javascript@7.1.5: {}
+
+  server-only@0.0.1: {}
 
   set-function-length@1.2.2:
     dependencies:

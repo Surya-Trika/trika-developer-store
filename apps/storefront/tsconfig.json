@@ -6,7 +6,11 @@
     "emitDeclarationOnly": false,
     "esModuleInterop": true,
     "resolveJsonModule": true,
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
@@ -17,12 +21,16 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": [
+        "./*"
+      ]
     },
     "outDir": "dist",
     "rootDir": "."
   },
   "include": [
+    "lib/**/*.ts",
+    "proxy.ts",
     "app/**/*.ts",
     "app/**/*.tsx",
     "app/**/*.js",
@@ -44,5 +52,28 @@
     "eslint.config.js",
     "eslint.config.cjs",
     "eslint.config.mjs"
+  ],
+  "references": [
+    {
+      "path": "../../packages/adapter-vtex"
+    },
+    {
+      "path": "../../packages/adapter-kibo"
+    },
+    {
+      "path": "../../packages/adapter-mock"
+    },
+    {
+      "path": "../../packages/templates"
+    },
+    {
+      "path": "../../packages/components"
+    },
+    {
+      "path": "../../packages/page-schema"
+    },
+    {
+      "path": "../../packages/commerce-sdk"
+    }
   ]
 }

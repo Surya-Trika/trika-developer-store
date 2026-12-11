@@ -1,0 +1,162 @@
+import {
+  money,
+  type AdapterInfo,
+  type Cart,
+  type CommerceAdapter,
+  type Facet,
+  type ProductList,
+  type ProductQuery,
+} from '@trika/commerce-sdk';
+import { categories, products, type MockProduct } from './catalog';
+
+export const mockAdapterInfo: AdapterInfo = {
+  id: 'mock',
+  label: 'Demo catalog (no platform)',
+  settings: [],
+};
+
+/**
+ * Carts live in memory per server process; good enough for demos and tests.
+ * Kept on globalThis because Next.js bundles route handlers and pages
+ * separately, and each bundle would otherwise get its own empty map.
+ */
+const globalCarts = globalThis as typeof globalThis & { __trikaMockCarts?: Map<string, Cart> };
+const carts = (globalCarts.__trikaMockCarts ??= new Map<string, Cart>());
+
+function toProduct(p: MockProduct) {
+  // Strip mock-only fields so callers get the plain common model.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { collections, createdOrder, ...product } = p;
+  return product;
+}
+
+function buildFacets(items: MockProduct[]): Facet[] {
+  const count = (key: (p: MockProduct) => string) => {
+    const map = new Map<string, number>();
+    items.forEach((p) => map.set(key(p), (map.get(key(p)) ?? 0) + 1));
+    return [...map.entries()].map(([value, n]) => ({ value, label: value, count: n }));
+  };
+  return [{ key: 'brand', label: 'Brand', values: count((p) => p.brand ?? 'Other') }];
+}
+
+function recalc(cart: Cart): Cart {
+  const currency = cart.lines[0]?.unitPrice.currency ?? 'USD';
+  const subtotal = cart.lines.reduce((sum, l) => sum + l.total.amount, 0);
+  return {
+    ...cart,
+    subtotal: money(subtotal, currency),
+    itemCount: cart.lines.reduce((n, l) => n + l.quantity, 0),
+  };
+}
+
+function requireCart(cartId: string): Cart {
+  const cart = carts.get(cartId);
+  if (!cart) throw new Error(`Cart ${cartId} not found`);
+  return cart;
+}
+
+export function createMockAdapter(): CommerceAdapter {
+  return {
+    info: mockAdapterInfo,
+
+    async getProduct(slug) {
+      const p = products.find((x) => x.slug === slug);
+      return p ? toProduct(p) : null;
+    },
+
+    async listProducts(query: ProductQuery): Promise<ProductList> {
+      const page = query.page ?? 1;
+      const pageSize = query.pageSize ?? 12;
+      let items = [...products];
+
+      if (query.categorySlug) {
+        const cat = categories.find((c) => c.slug === query.categorySlug);
+        items = cat ? items.filter((p) => p.categoryIds.includes(cat.id)) : [];
+      }
+      if (query.collection) items = items.filter((p) => p.collections.includes(query.collection as string));
+      if (query.text) {
+        const t = query.text.toLowerCase();
+        items = items.filter((p) => p.name.toLowerCase().includes(t) || p.brand?.toLowerCase().includes(t));
+      }
+      const facets = buildFacets(items);
+      const brands = query.filters?.['brand'];
+      if (brands?.length) items = items.filter((p) => brands.includes(p.brand ?? ''));
+
+      switch (query.sort) {
+        case 'price-asc': items.sort((a, b) => a.price.amount - b.price.amount); break;
+        case 'price-desc': items.sort((a, b) => b.price.amount - a.price.amount); break;
+        case 'name-asc': items.sort((a, b) => a.name.localeCompare(b.name)); break;
+        case 'newest': items.sort((a, b) => b.createdOrder - a.createdOrder); break;
+      }
+
+      const start = (page - 1) * pageSize;
+      return {
+        items: items.slice(start, start + pageSize).map(toProduct),
+        total: items.length,
+        page,
+        pageSize,
+        facets,
+      };
+    },
+
+    async listCategories() {
+      return categories;
+    },
+
+    async getCategory(slug) {
+      return categories.find((c) => c.slug === slug) ?? null;
+    },
+
+    async getCart(cartId) {
+      return carts.get(cartId) ?? null;
+    },
+
+    async createCart() {
+      const cart: Cart = { id: crypto.randomUUID(), lines: [], subtotal: money(0, 'USD'), itemCount: 0 };
+      carts.set(cart.id, cart);
+      return cart;
+    },
+
+    async addToCart(cartId, productId, quantity) {
+      const cart = requireCart(cartId);
+      const p = products.find((x) => x.defaultVariantId === productId);
+      if (!p) throw new Error(`Product ${productId} not found`);
+      const existing = cart.lines.find((l) => l.productId === productId);
+      const lines = existing
+        ? cart.lines.map((l) =>
+            l === existing
+              ? { ...l, quantity: l.quantity + quantity, total: money(l.unitPrice.amount * (l.quantity + quantity), l.unitPrice.currency) }
+              : l,
+          )
+        : [
+            ...cart.lines,
+            {
+              id: crypto.randomUUID(),
+              productId,
+              name: p.name,
+              image: p.images[0],
+              quantity,
+              unitPrice: p.price,
+              total: money(p.price.amount * quantity, p.price.currency),
+            },
+          ];
+      const updated = recalc({ ...cart, lines });
+      carts.set(cartId, updated);
+      return updated;
+    },
+
+    async updateCartLine(cartId, lineId, quantity) {
+      const cart = requireCart(cartId);
+      const lines = cart.lines
+        .map((l) => (l.id === lineId ? { ...l, quantity, total: money(l.unitPrice.amount * quantity, l.unitPrice.currency) } : l))
+        .filter((l) => l.quantity > 0);
+      const updated = recalc({ ...cart, lines });
+      carts.set(cartId, updated);
+      return updated;
+    },
+
+    async removeCartLine(cartId, lineId) {
+      return this.updateCartLine(cartId, lineId, 0);
+    },
+  };
+}

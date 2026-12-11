@@ -1,13 +1,25 @@
 {
-  "name": "@trika-developer-store/storefront",
+  "name": "@trika/storefront",
   "version": "0.0.1",
   "private": true,
   "nx": {
-    "sourceRoot": "apps/storefront"
+    "sourceRoot": "apps/storefront",
+    "tags": [
+      "type:app"
+    ]
   },
   "dependencies": {
+    "@trika/adapter-kibo": "workspace:*",
+    "@trika/adapter-mock": "workspace:*",
+    "@trika/adapter-vtex": "workspace:*",
+    "@trika/commerce-sdk": "workspace:*",
+    "@trika/components": "workspace:*",
+    "@trika/page-schema": "workspace:*",
+    "@trika/templates": "workspace:*",
     "next": "~16.4.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.1.0"
   }
 }

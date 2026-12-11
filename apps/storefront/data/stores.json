@@ -1,0 +1,50 @@
+[
+  {
+    "id": "atelier-demo",
+    "name": "Atelier",
+    "domains": ["localhost", "atelier.localhost"],
+    "purpose": "fashion",
+    "stack": { "adapter": "mock" },
+    "pages": ["home", "plp", "pdp", "cart", "search", "content"],
+    "templateId": "fashion-atelier"
+  },
+  {
+    "id": "street-demo",
+    "name": "Street",
+    "domains": ["street.localhost"],
+    "purpose": "fashion",
+    "stack": { "adapter": "mock" },
+    "pages": ["home", "plp", "pdp", "cart", "search"],
+    "templateId": "fashion-street"
+  },
+  {
+    "id": "vtex-demo",
+    "name": "VTEX demo",
+    "domains": ["vtex.localhost"],
+    "purpose": "fashion",
+    "stack": {
+      "adapter": "vtex",
+      "env": { "VTEX_ACCOUNT": "VTEX_ACCOUNT", "VTEX_ENVIRONMENT": "VTEX_ENVIRONMENT", "VTEX_CURRENCY": "VTEX_CURRENCY" }
+    },
+    "pages": ["home", "plp", "pdp", "cart", "search"],
+    "templateId": "fashion-street"
+  },
+  {
+    "id": "kibo-demo",
+    "name": "Kibo demo",
+    "domains": ["kibo.localhost"],
+    "purpose": "fashion",
+    "stack": {
+      "adapter": "kibo",
+      "env": {
+        "KIBO_API_HOST": "KIBO_API_HOST",
+        "KIBO_AUTH_HOST": "KIBO_AUTH_HOST",
+        "KIBO_CLIENT_ID": "KIBO_CLIENT_ID",
+        "KIBO_SHARED_SECRET": "KIBO_SHARED_SECRET",
+        "KIBO_CURRENCY": "KIBO_CURRENCY"
+      }
+    },
+    "pages": ["home", "plp", "pdp", "cart", "search"],
+    "templateId": "fashion-atelier"
+  }
+]

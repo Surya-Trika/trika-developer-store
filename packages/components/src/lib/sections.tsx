@@ -1,0 +1,370 @@
+import { z } from 'zod';
+import { formatMoney } from '@trika/commerce-sdk';
+import { defineComponent } from './types';
+import { ProductCard } from './product-card';
+
+const Link = z.object({ label: z.string().min(1), href: z.string().min(1) });
+
+export const announcementBar = defineComponent({
+  label: 'Announcement bar',
+  description: 'A thin bar of text above the header.',
+  props: z.object({ text: z.string().min(1) }),
+  data: [],
+  render: ({ props }) => <div className="ts-announcement">{props.text}</div>,
+});
+
+export const siteHeader = defineComponent({
+  label: 'Site header',
+  description: 'Logo, navigation, search and cart link. Uses store categories when no links are set.',
+  props: z.object({
+    logo: z.string().min(1),
+    links: z.array(Link).default([]),
+    showSearch: z.boolean().default(true),
+  }),
+  data: ['categories'],
+  render: ({ props, data }) => {
+    const links =
+      props.links.length > 0
+        ? props.links
+        : data.kind === 'categories'
+          ? data.categories.filter((c) => !c.parentId).map((c) => ({ label: c.name, href: `/c/${c.slug}` }))
+          : [];
+    return (
+      <header className="ts-header">
+        <a className="ts-header__logo" href="/">{props.logo}</a>
+        <nav className="ts-header__nav">
+          {links.map((l) => (
+            <a key={l.href} href={l.href}>{l.label}</a>
+          ))}
+        </nav>
+        <div className="ts-header__tools">
+          {props.showSearch && (
+            <form action="/search" className="ts-search">
+              <input name="q" type="search" placeholder="Search" aria-label="Search products" />
+            </form>
+          )}
+          <a href="/cart" className="ts-header__cart">Cart</a>
+        </div>
+      </header>
+    );
+  },
+});
+
+export const hero = defineComponent({
+  label: 'Hero banner',
+  description: 'Large heading with an optional call to action.',
+  props: z.object({
+    eyebrow: z.string().optional(),
+    heading: z.string().min(1),
+    subheading: z.string().optional(),
+    ctaLabel: z.string().optional(),
+    ctaHref: z.string().optional(),
+    align: z.enum(['left', 'center']).default('left'),
+    tone: z.enum(['primary', 'accent', 'light']).default('primary'),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className={`ts-hero ts-hero--${props.tone} ts-hero--${props.align}`}>
+      <div className="ts-hero__inner">
+        {props.eyebrow && <p className="ts-hero__eyebrow">{props.eyebrow}</p>}
+        <h1 className="ts-hero__heading">{props.heading}</h1>
+        {props.subheading && <p className="ts-hero__sub">{props.subheading}</p>}
+        {props.ctaLabel && props.ctaHref && (
+          <a className="ts-button" href={props.ctaHref}>{props.ctaLabel}</a>
+        )}
+      </div>
+    </section>
+  ),
+});
+
+export const categoryTiles = defineComponent({
+  label: 'Category tiles',
+  description: 'A row of tiles linking to top-level categories.',
+  props: z.object({ heading: z.string().optional() }),
+  data: ['categories'],
+  render: ({ props, data }) => {
+    const cats = data.kind === 'categories' ? data.categories.filter((c) => !c.parentId) : [];
+    return (
+      <section className="ts-section">
+        {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
+        <div className="ts-tiles">
+          {cats.map((c) => (
+            <a key={c.id} className="ts-tile" href={`/c/${c.slug}`}>{c.name}</a>
+          ))}
+        </div>
+      </section>
+    );
+  },
+});
+
+export const productGrid = defineComponent({
+  label: 'Product grid',
+  description: 'Products from a collection, category or search term.',
+  props: z.object({
+    heading: z.string().optional(),
+    columns: z.number().int().min(2).max(4).default(4),
+    ctaLabel: z.string().optional(),
+    ctaHref: z.string().optional(),
+  }),
+  data: ['collection', 'category', 'search'],
+  render: ({ props, data }) => {
+    const items = data.kind === 'products' ? data.list.items : [];
+    return (
+      <section className="ts-section">
+        <div className="ts-section__head">
+          {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
+          {props.ctaLabel && props.ctaHref && <a className="ts-link" href={props.ctaHref}>{props.ctaLabel}</a>}
+        </div>
+        {items.length === 0 ? (
+          <p className="ts-muted">No products to show yet.</p>
+        ) : (
+          <div className="ts-grid" style={{ ['--cols' as string]: props.columns }}>
+            {items.map((p) => <ProductCard key={p.id} product={p} />)}
+          </div>
+        )}
+      </section>
+    );
+  },
+});
+
+export const promoBanner = defineComponent({
+  label: 'Promo banner',
+  description: 'A highlighted strip for a campaign or offer.',
+  props: z.object({
+    heading: z.string().min(1),
+    text: z.string().optional(),
+    ctaLabel: z.string().optional(),
+    ctaHref: z.string().optional(),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-promo">
+      <div>
+        <h2 className="ts-promo__heading">{props.heading}</h2>
+        {props.text && <p>{props.text}</p>}
+      </div>
+      {props.ctaLabel && props.ctaHref && <a className="ts-button ts-button--light" href={props.ctaHref}>{props.ctaLabel}</a>}
+    </section>
+  ),
+});
+
+export const richText = defineComponent({
+  label: 'Text block',
+  description: 'A heading and paragraphs of plain text.',
+  props: z.object({ heading: z.string().optional(), body: z.string().min(1) }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-text">
+      {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
+      {props.body.split('\n\n').map((para, i) => <p key={i}>{para}</p>)}
+    </section>
+  ),
+});
+
+const SORT_LABELS: Record<string, string> = {
+  relevance: 'Relevance',
+  'price-asc': 'Price: low to high',
+  'price-desc': 'Price: high to low',
+  'name-asc': 'Name',
+  newest: 'Newest',
+};
+
+export const productListing = defineComponent({
+  label: 'Product listing',
+  description: 'The products for the category or search in the URL, with sorting and paging.',
+  props: z.object({ showSort: z.boolean().default(true), columns: z.number().int().min(2).max(4).default(3) }),
+  data: ['route-category'],
+  render: ({ props, data, context }) => {
+    if (data.kind !== 'products') return null;
+    const { list, query } = data;
+    const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
+    const title = query.text ? `Results for "${query.text}"` : (context.searchParams['categoryName'] ?? 'Products');
+    const withParam = (key: string, value: string) => {
+      const params = new URLSearchParams(
+        Object.entries(context.searchParams).filter(([k, v]) => v !== undefined && k !== 'categoryName') as [string, string][],
+      );
+      params.set(key, value);
+      if (key !== 'page') params.delete('page');
+      return `${context.path}?${params}`;
+    };
+    return (
+      <section className="ts-section">
+        <div className="ts-section__head">
+          <h1 className="ts-section__heading">{title}</h1>
+          <span className="ts-muted">{list.total} products</span>
+        </div>
+        {props.showSort && (
+          <div className="ts-sort">
+            {Object.entries(SORT_LABELS).map(([value, label]) => (
+              <a key={value} href={withParam('sort', value)} className={(query.sort ?? 'relevance') === value ? 'is-active' : ''}>
+                {label}
+              </a>
+            ))}
+          </div>
+        )}
+        {list.items.length === 0 ? (
+          <p className="ts-muted">No products found.</p>
+        ) : (
+          <div className="ts-grid" style={{ ['--cols' as string]: props.columns }}>
+            {list.items.map((p) => <ProductCard key={p.id} product={p} />)}
+          </div>
+        )}
+        {pages > 1 && (
+          <nav className="ts-pager">
+            {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
+              <a key={n} href={withParam('page', String(n))} className={n === list.page ? 'is-active' : ''}>{n}</a>
+            ))}
+          </nav>
+        )}
+      </section>
+    );
+  },
+});
+
+export const facetFilters = defineComponent({
+  label: 'Filters',
+  description: 'Facet filters for the listing in the URL. Place in the sidebar.',
+  props: z.object({ heading: z.string().default('Filter') }),
+  data: ['route-category'],
+  render: ({ props, data, context }) => {
+    if (data.kind !== 'products') return null;
+    const active = data.query.filters ?? {};
+    return (
+      <aside className="ts-facets">
+        <h2 className="ts-facets__heading">{props.heading}</h2>
+        {data.list.facets.map((f) => (
+          <div key={f.key} className="ts-facet">
+            <h3>{f.label}</h3>
+            {f.values.map((v) => {
+              const on = active[f.key]?.includes(v.value);
+              const params = new URLSearchParams();
+              Object.entries(context.searchParams).forEach(([k, val]) => {
+                if (val !== undefined && k !== 'page' && k !== 'categoryName' && !k.startsWith('f.')) params.set(k, val);
+              });
+              if (!on) params.set(`f.${f.key}`, v.value);
+              return (
+                <a key={v.value} href={`${context.path}?${params}`} className={on ? 'is-active' : ''}>
+                  {v.label} <span className="ts-muted">({v.count})</span>
+                </a>
+              );
+            })}
+          </div>
+        ))}
+      </aside>
+    );
+  },
+});
+
+export const productDetail = defineComponent({
+  label: 'Product details',
+  description: 'Images, price and add to cart for the product in the URL.',
+  props: z.object({
+    addToCartLabel: z.string().default('Add to cart'),
+    showDescription: z.boolean().default(true),
+  }),
+  data: ['route-product'],
+  render: ({ props, data }) => {
+    if (data.kind !== 'product' || !data.product) return <p className="ts-muted">Product not found.</p>;
+    const p = data.product;
+    return (
+      <section className="ts-pdp">
+        <div className="ts-pdp__media">
+          {p.images.map((img) => <img key={img.url} src={img.url} alt={img.alt} />)}
+        </div>
+        <div className="ts-pdp__info">
+          {p.brand && <p className="ts-card__brand">{p.brand}</p>}
+          <h1 className="ts-pdp__name">{p.name}</h1>
+          <p className="ts-price ts-price--large">
+            {formatMoney(p.price)}
+            {p.listPrice && <s className="ts-price__list">{formatMoney(p.listPrice)}</s>}
+          </p>
+          <form action="/api/cart" method="post" className="ts-pdp__buy">
+            <input type="hidden" name="action" value="add" />
+            <input type="hidden" name="productId" value={p.defaultVariantId} />
+            <label>
+              Quantity
+              <input type="number" name="quantity" defaultValue={1} min={1} max={20} />
+            </label>
+            <button className="ts-button" type="submit" disabled={!p.inStock}>
+              {p.inStock ? props.addToCartLabel : 'Sold out'}
+            </button>
+          </form>
+          {props.showDescription && p.description && <p className="ts-pdp__desc">{p.description}</p>}
+        </div>
+      </section>
+    );
+  },
+});
+
+export const cartView = defineComponent({
+  label: 'Cart',
+  description: "The shopper's cart lines, quantities and subtotal.",
+  props: z.object({
+    heading: z.string().default('Your cart'),
+    emptyText: z.string().default('Your cart is empty.'),
+    checkoutLabel: z.string().default('Checkout'),
+  }),
+  data: ['cart'],
+  render: ({ props, data }) => {
+    const cart = data.kind === 'cart' ? data.cart : null;
+    return (
+      <section className="ts-section ts-cart">
+        <h1 className="ts-section__heading">{props.heading}</h1>
+        {!cart || cart.lines.length === 0 ? (
+          <p className="ts-muted">{props.emptyText} <a className="ts-link" href="/">Continue shopping</a></p>
+        ) : (
+          <>
+            <ul className="ts-cart__lines">
+              {cart.lines.map((l) => (
+                <li key={l.id} className="ts-cart__line">
+                  {l.image && <img src={l.image.url} alt={l.image.alt} />}
+                  <div className="ts-cart__name">
+                    <strong>{l.name}</strong>
+                    <span className="ts-muted">{formatMoney(l.unitPrice)} each</span>
+                  </div>
+                  <form action="/api/cart" method="post" className="ts-cart__qty">
+                    <input type="hidden" name="action" value="update" />
+                    <input type="hidden" name="lineId" value={l.id} />
+                    <input type="number" name="quantity" defaultValue={l.quantity} min={0} max={20} aria-label="Quantity" />
+                    <button type="submit" className="ts-link">Update</button>
+                  </form>
+                  <span className="ts-cart__total">{formatMoney(l.total)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="ts-cart__summary">
+              <span>Subtotal ({cart.itemCount} {cart.itemCount === 1 ? 'item' : 'items'})</span>
+              <strong>{formatMoney(cart.subtotal)}</strong>
+            </div>
+            <button className="ts-button" type="button" disabled title="Checkout comes in a later phase">
+              {props.checkoutLabel}
+            </button>
+          </>
+        )}
+      </section>
+    );
+  },
+});
+
+export const siteFooter = defineComponent({
+  label: 'Site footer',
+  description: 'Link columns and a note.',
+  props: z.object({
+    columns: z.array(z.object({ heading: z.string().min(1), links: z.array(Link) })).default([]),
+    note: z.string().optional(),
+  }),
+  data: [],
+  render: ({ props, context }) => (
+    <footer className="ts-footer">
+      <div className="ts-footer__cols">
+        {props.columns.map((c) => (
+          <div key={c.heading}>
+            <h3>{c.heading}</h3>
+            {c.links.map((l) => <a key={l.href + l.label} href={l.href}>{l.label}</a>)}
+          </div>
+        ))}
+      </div>
+      <p className="ts-muted">{props.note ?? `© ${context.storeName}`}</p>
+    </footer>
+  ),
+});

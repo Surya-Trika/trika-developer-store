@@ -5,6 +5,27 @@
   "references": [
     {
       "path": "./apps/storefront"
+    },
+    {
+      "path": "./packages/commerce-sdk"
+    },
+    {
+      "path": "./packages/adapter-mock"
+    },
+    {
+      "path": "./packages/adapter-kibo"
+    },
+    {
+      "path": "./packages/adapter-vtex"
+    },
+    {
+      "path": "./packages/page-schema"
+    },
+    {
+      "path": "./packages/components"
+    },
+    {
+      "path": "./packages/templates"
     }
   ]
 }
