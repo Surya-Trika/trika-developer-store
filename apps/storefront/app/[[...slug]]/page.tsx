@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { CSSProperties } from 'react';
 import { PageRenderer, SectionList, type RenderContext } from '@trika/components';
 import type { Theme } from '@trika/page-schema';
@@ -29,6 +29,7 @@ function themeStyle(theme: Theme): CSSProperties {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const store = await currentStore();
+  if (!store) return { title: 'Trika Developer Store' };
   const { slug = [] } = await params;
   const site = await getPublishedSite(store);
   const match = matchRoute(slug, site, store);
@@ -37,6 +38,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StorePage({ params, searchParams }: Props) {
   const store = await currentStore();
+  // No store chosen yet: send the visitor to the Studio to create one.
+  if (!store) redirect('/studio');
   const { slug = [] } = await params;
   const rawParams = await searchParams;
   const query = Object.fromEntries(

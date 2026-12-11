@@ -10,7 +10,7 @@ npx nx build @trika/storefront
 cd apps/storefront && npx next start -p 3000
 ```
 
-Open http://localhost:3000. Switch stores with `?store=<id>`:
+Open http://localhost:3000. With no store chosen, you land on the **Studio** (`/studio`), where clients pick their bundles. To view a store, add `?store=<id>`:
 
 | Store | Stack | Template |
 | --- | --- | --- |

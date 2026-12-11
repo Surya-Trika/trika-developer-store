@@ -25,17 +25,18 @@ export async function getStore(id: string): Promise<StoreConfig | undefined> {
   return (await listStores()).find((s) => s.id === id);
 }
 
-/** Picks the store for a request: explicit id first, then hostname, then the default. */
-export async function resolveStore(storeId: string | null, host: string | null): Promise<StoreConfig> {
+/**
+ * Picks the store for a request: explicit id first, then hostname, then DEFAULT_STORE_ID.
+ * Returns null when nothing matches, so the visitor lands on the Studio.
+ */
+export async function resolveStore(storeId: string | null, host: string | null): Promise<StoreConfig | null> {
   const stores = await listStores();
   const hostname = host?.split(':')[0] ?? '';
   const store =
     (storeId && stores.find((s) => s.id === storeId)) ||
     stores.find((s) => s.domains.includes(hostname)) ||
-    stores.find((s) => s.id === process.env['DEFAULT_STORE_ID']) ||
-    stores[0];
-  if (!store) throw new Error('No stores configured in data/stores.json');
-  return store;
+    stores.find((s) => s.id === process.env['DEFAULT_STORE_ID']);
+  return store || null;
 }
 
 /** Builds the store's adapter, reading its settings from the env variables named in the config. */

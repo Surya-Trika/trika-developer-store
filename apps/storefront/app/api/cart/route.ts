@@ -8,6 +8,7 @@ import { cartCookie, currentStore } from '../../../lib/request';
  */
 export async function POST(request: NextRequest) {
   const store = await currentStore();
+  if (!store) return NextResponse.json({ error: 'No store selected' }, { status: 400 });
   const adapter = adapterFor(store);
   const form = await request.formData();
   const action = String(form.get('action') ?? '');

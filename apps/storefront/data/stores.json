@@ -2,7 +2,7 @@
   {
     "id": "atelier-demo",
     "name": "Atelier",
-    "domains": ["localhost", "atelier.localhost"],
+    "domains": ["atelier.localhost"],
     "purpose": "fashion",
     "stack": { "adapter": "mock" },
     "pages": ["home", "plp", "pdp", "cart", "search", "content"],
