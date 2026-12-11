@@ -99,6 +99,9 @@ importers:
       '@trika/adapter-vtex':
         specifier: workspace:*
         version: link:../../packages/adapter-vtex
+      '@trika/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@trika/commerce-sdk':
         specifier: workspace:*
         version: link:../../packages/commerce-sdk
@@ -144,6 +147,8 @@ importers:
       '@trika/commerce-sdk':
         specifier: workspace:*
         version: link:../commerce-sdk
+
+  packages/ai: {}
 
   packages/commerce-sdk: {}
 

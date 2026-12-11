@@ -21,6 +21,22 @@ Open http://localhost:3000. Switch stores with `?store=<id>`:
 
 For `vtex-demo` and `kibo-demo`, add the env variables named in `apps/storefront/data/stores.json` (for example `VTEX_ACCOUNT`, or `KIBO_API_HOST`, `KIBO_AUTH_HOST`, `KIBO_CLIENT_ID` and `KIBO_SHARED_SECRET`) to `apps/storefront/.env.local`.
 
+## Studio: create a store with AI
+
+Open http://localhost:3000/studio. The client picks the bundles (site purpose, platform, pages, template) and describes the brand, then clicks **Generate my store**. The AI writes the store's text and picks its colours, the first version is published, and the store opens straight away.
+
+- **Gemini:** set `GEMINI_API_KEY` in `apps/storefront/.env.local`. A Google AI Pro subscription does not include an API key, so create one in Google AI Studio.
+- **Local model:** install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and choose **Local model**. No key is needed, and no data leaves the machine.
+- **Auto** tries Gemini first, then the local model. If both fail, the template's own text is used, so a store is always created.
+
+The AI only rewrites text fields and colours. The page structure and data bindings always come from the template. Every reply is validated before it is used:
+
+- Unknown sections or fields are ignored.
+- Text over its length limit falls back to the template text.
+- Colours that fail the WCAG 4.5:1 contrast check fall back to the template colours.
+
+Any fallback is listed on the result page. See `.env.example` for all settings.
+
 ## Structure
 
 ```
@@ -30,6 +46,7 @@ packages/adapter-*     mock, vtex, kibo                                       (t
 packages/page-schema   Zod schemas: store config, pages, sections, templates (type:schema)
 packages/components    Component registry and page renderer                  (type:ui)
 packages/templates     Sample templates as data                              (type:template)
+packages/ai            Gemini and Ollama JSON providers                       (type:ai)
 ```
 
 ## How a request renders
@@ -69,4 +86,5 @@ Run `npx nx run-many -t lint` to check.
 | VTEX adapter | Catalog, Intelligent Search and the orderForm cart are written but not yet tested against a live account |
 | Kibo adapter | Catalog and search are written but not yet tested. Creating a cart needs shopper auth (next phase) |
 | Checkout | Not started |
-| Page builder UI and setup wizard | Next phase. The page store already supports publish and rollback |
+| Studio (setup wizard and AI writer) | Working, tested with fake Gemini and Ollama servers. Not yet run against the live Gemini API |
+| Page builder UI | Next phase. The page store already supports publish and rollback |
