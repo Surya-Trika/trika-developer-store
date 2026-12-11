@@ -1,0 +1,37 @@
+{
+  "name": "@trika-developer-store/source",
+  "version": "0.0.0",
+  "license": "MIT",
+  "scripts": {},
+  "private": true,
+  "dependencies": {
+    "next": "~16.4.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@next/eslint-plugin-next": "^16.4.0",
+    "@nx/eslint": "24.1.1",
+    "@nx/eslint-plugin": "24.1.1",
+    "@nx/js": "24.1.1",
+    "@nx/next": "24.1.1",
+    "@nx/workspace": "24.1.1",
+    "@swc-node/register": "~1.11.1",
+    "@swc/cli": "~0.8.1",
+    "@swc/core": "~1.15.5",
+    "@swc/helpers": "~0.5.18",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^10.0.0",
+    "eslint-config-next": "^16.4.0",
+    "eslint-config-prettier": "^10.0.0",
+    "nx": "24.1.1",
+    "prettier": "~3.6.2",
+    "tslib": "^2.3.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.58.0"
+  },
+  "packageManager": "pnpm@10.28.0"
+}
