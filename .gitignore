@@ -54,3 +54,4 @@ data/sites/*
 apps/storefront/data/secrets/
 apps/storefront/data/.secrets-key
 .env.local
+apps/storefront/data/stores.local.json

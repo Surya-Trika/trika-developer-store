@@ -19,6 +19,8 @@ Open http://localhost:3000. With no store chosen, you land on the **Studio** (`/
 | `vtex-demo` | VTEX | Street |
 | `kibo-demo` | Kibo | Atelier |
 
+Demo stores are in `apps/storefront/data/stores.json`. Stores created in the Studio are saved in `data/stores.local.json`, which git ignores, so pulling new code never clashes with them. Store configs from older versions are upgraded when they are read.
+
 For `vtex-demo` and `kibo-demo`, add the env variables named in `apps/storefront/data/stores.json` (for example `VTEX_ACCOUNT`, or `KIBO_API_HOST`, `KIBO_AUTH_HOST`, `KIBO_CLIENT_ID` and `KIBO_SHARED_SECRET`) to `apps/storefront/.env.local`.
 
 ## Studio: create a store with AI

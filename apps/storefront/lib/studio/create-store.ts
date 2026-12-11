@@ -1,6 +1,4 @@
 import 'server-only';
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import type { ProviderChoice } from '@trika/ai';
 import {
   REQUIRED_PAGES,
@@ -15,10 +13,8 @@ import {
 import { applySelection, getTemplate } from '@trika/templates';
 import { saveStoreSecrets } from '../secrets';
 import { publishSite } from '../site-store';
-import { adapters } from '../stores';
+import { adapters, addLocalStore } from '../stores';
 import { generateSite } from './generate';
-
-const STORES_FILE = path.join(process.cwd(), 'data', 'stores.json');
 
 export interface StudioInput {
   brandName: string;
@@ -128,9 +124,7 @@ export async function createStoreFromStudio(input: StudioInput): Promise<StudioR
   if (store.stack.hasCredentials) await saveStoreSecrets(store.id, typedSecrets);
   await publishSite({ storeId: store.id, theme: site.theme, chrome: site.chrome, pages: applySelection(site, store) });
 
-  const stores = JSON.parse(await readFile(STORES_FILE, 'utf8')) as unknown[];
-  stores.push(store);
-  await writeFile(STORES_FILE, `${JSON.stringify(stores, null, 2)}\n`);
+  await addLocalStore(store);
 
   return { storeId: store.id, generatedBy: site.generatedBy, warnings: site.warnings };
 }
