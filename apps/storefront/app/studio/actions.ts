@@ -4,8 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { PageTypeSchema, SitePurposeSchema } from '@trika/page-schema';
-import { createStoreFromStudio } from '../../lib/studio/create-store';
+import { LayoutSchema, PageTypeSchema, PaymentMethodSchema, SitePurposeSchema } from '@trika/page-schema';
+import { createStoreFromStudio, stackOptions } from '../../lib/studio/create-store';
 
 const FormSchema = z.object({
   brandName: z.string().trim().min(2, 'Enter a brand name').max(40),
@@ -15,10 +15,32 @@ const FormSchema = z.object({
   templateId: z.string().min(1, 'Choose a template'),
   ai: z.enum(['auto', 'gemini', 'ollama', 'none']),
   pages: z.array(PageTypeSchema),
+  contentPages: z.array(z.enum(['about', 'contact', 'faq'])),
+  plpLayout: LayoutSchema,
+  columns: z.coerce.number().int().min(2).max(4),
+  payments: z.array(PaymentMethodSchema),
 });
 
-/** Handles the Studio form: validate, create the store, publish it, then show the result. */
-export async function createStoreAction(formData: FormData): Promise<void> {
+export interface StudioFormState {
+  error: string | null;
+  /** What the client typed, so the form keeps it after an error. Secrets are never sent back. */
+  values: Record<string, string | string[]>;
+}
+
+const SECRET_KEYS = new Set(stackOptions().flatMap((s) => s.settings.filter((x) => x.secret).map((x) => x.key)));
+
+function echoValues(formData: FormData): StudioFormState['values'] {
+  const values: StudioFormState['values'] = {};
+  for (const key of new Set(formData.keys())) {
+    if (key.startsWith('$') || SECRET_KEYS.has(key.replace(/^cred\./, ''))) continue;
+    const all = formData.getAll(key).map(String);
+    values[key] = ['pages', 'contentPages', 'payments'].includes(key) ? all : (all[0] ?? '');
+  }
+  return values;
+}
+
+/** Studio form: validate, test the platform connection, create and publish the store. */
+export async function createStoreAction(_prev: StudioFormState, formData: FormData): Promise<StudioFormState> {
   const parsed = FormSchema.safeParse({
     brandName: formData.get('brandName'),
     description: formData.get('description'),
@@ -27,21 +49,48 @@ export async function createStoreAction(formData: FormData): Promise<void> {
     templateId: formData.get('templateId'),
     ai: formData.get('ai') ?? 'auto',
     pages: formData.getAll('pages'),
+    contentPages: formData.getAll('contentPages'),
+    plpLayout: formData.get('plpLayout') ?? 'sidebar',
+    columns: formData.get('columns') ?? 3,
+    payments: formData.getAll('payments'),
   });
-  if (!parsed.success) {
-    redirect(`/studio?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? 'Check the form')}`);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the form', values: echoValues(formData) };
+  const d = parsed.data;
+
+  // Only the selected platform's connection fields are used ("cred.VTEX_ACCOUNT", ...).
+  const option = stackOptions().find((s) => s.id === d.stack);
+  const credentials = Object.fromEntries(
+    (option?.settings ?? []).map((s) => [s.key, String(formData.get(`cred.${s.key}`) ?? '')]),
+  );
+  const missing = (option?.settings ?? []).filter((s) => s.required && !s.fromServer && !credentials[s.key]?.trim());
+  if (missing.length) {
+    return { error: `Enter the ${option?.label} ${missing.map((m) => m.label).join(', ')}`, values: echoValues(formData) };
+  }
+  if (option?.checkout === 'built-in' && d.payments.filter((p) => p !== 'platform').length === 0) {
+    return { error: 'Choose at least one payment method', values: echoValues(formData) };
   }
 
   let storeId: string;
   try {
-    const result = await createStoreFromStudio(parsed.data);
+    const result = await createStoreFromStudio({
+      brandName: d.brandName,
+      description: d.description,
+      purpose: d.purpose,
+      stack: d.stack,
+      credentials,
+      pages: d.pages,
+      contentPages: d.contentPages,
+      layout: { plp: d.plpLayout, columns: d.columns },
+      payments: d.payments,
+      templateId: d.templateId,
+      ai: d.ai,
+    });
     storeId = result.storeId;
-    // Keep how the store was generated, for the result page.
     const dir = path.join(process.cwd(), 'data', 'sites', storeId);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'generation.json'), JSON.stringify({ ...result, createdAt: new Date().toISOString() }, null, 2));
   } catch (error) {
-    redirect(`/studio?error=${encodeURIComponent((error as Error).message.slice(0, 200))}`);
+    return { error: (error as Error).message.slice(0, 300), values: echoValues(formData) };
   }
   redirect(`/studio/${storeId}`);
 }

@@ -45,6 +45,7 @@ export default async function StudioResult({ params }: { params: Promise<{ store
         </div>
         <div className="st-result__actions">
           <a className="st-submit" href={storeUrl}>Open store</a>
+          <Link className="st-secondary" href={`/studio/${store.id}/edit`}>Edit pages</Link>
           <Link className="st-secondary" href="/studio">Create another</Link>
         </div>
       </section>

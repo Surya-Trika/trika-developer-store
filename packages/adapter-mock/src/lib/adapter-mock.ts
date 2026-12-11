@@ -2,7 +2,9 @@ import {
   money,
   type AdapterInfo,
   type Cart,
+  type CheckoutDetails,
   type CommerceAdapter,
+  type Order,
   type Facet,
   type ProductList,
   type ProductQuery,
@@ -22,6 +24,12 @@ export const mockAdapterInfo: AdapterInfo = {
  */
 const globalCarts = globalThis as typeof globalThis & { __trikaMockCarts?: Map<string, Cart> };
 const carts = (globalCarts.__trikaMockCarts ??= new Map<string, Cart>());
+const globalOrders = globalThis as typeof globalThis & { __trikaMockOrders?: Map<string, Order> };
+const orders = (globalOrders.__trikaMockOrders ??= new Map<string, Order>());
+
+/** Flat demo shipping: free over 100, otherwise 7.50. */
+const SHIPPING_FREE_FROM = 100;
+const SHIPPING_FEE = 7.5;
 
 function toProduct(p: MockProduct) {
   // Strip mock-only fields so callers get the plain common model.
@@ -157,6 +165,41 @@ export function createMockAdapter(): CommerceAdapter {
 
     async removeCartLine(cartId, lineId) {
       return this.updateCartLine(cartId, lineId, 0);
+    },
+
+    async placeOrder(cartId: string, details: CheckoutDetails): Promise<Order> {
+      const cart = requireCart(cartId);
+      if (cart.lines.length === 0) throw new Error('The cart is empty');
+      const currency = cart.subtotal.currency;
+      const shipping = cart.subtotal.amount >= SHIPPING_FREE_FROM ? 0 : SHIPPING_FEE;
+      const order: Order = {
+        id: crypto.randomUUID(),
+        number: `TDS-${String(orders.size + 1001)}`,
+        status: 'placed',
+        createdAt: new Date().toISOString(),
+        email: details.email,
+        shippingAddress: details.shippingAddress,
+        paymentMethod: details.paymentMethod,
+        lines: cart.lines,
+        subtotal: cart.subtotal,
+        shipping: money(shipping, currency),
+        total: money(cart.subtotal.amount + shipping, currency),
+      };
+      orders.set(order.id, order);
+      carts.delete(cartId);
+      return order;
+    },
+
+    async getOrder(orderId: string) {
+      return orders.get(orderId) ?? null;
+    },
+
+    async listOrders() {
+      return [...orders.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+
+    async ping() {
+      return;
     },
   };
 }

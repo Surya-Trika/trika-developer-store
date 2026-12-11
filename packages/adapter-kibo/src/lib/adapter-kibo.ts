@@ -16,11 +16,11 @@ export const kiboAdapterInfo: AdapterInfo = {
   id: 'kibo',
   label: 'Kibo Commerce',
   settings: [
-    { key: 'KIBO_API_HOST', label: 'API host (t{tenant}-s{site}...)', required: true },
+    { key: 'KIBO_API_HOST', label: 'API host', required: true },
     { key: 'KIBO_AUTH_HOST', label: 'Auth host', required: true },
-    { key: 'KIBO_CLIENT_ID', label: 'Application client id', required: true },
+    { key: 'KIBO_CLIENT_ID', label: 'Client ID', required: true },
     { key: 'KIBO_SHARED_SECRET', label: 'Shared secret', secret: true, required: true },
-    { key: 'KIBO_CURRENCY', label: 'Currency code (default USD)', required: false },
+    { key: 'KIBO_CURRENCY', label: 'Currency code', required: false },
   ],
 };
 
@@ -297,6 +297,11 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       if (quantity <= 0) return this.removeCartLine(cartId, lineId);
       await rest(`/api/commerce/carts/${cartId}/items/${lineId}/${quantity}`, { method: 'PUT' });
       return mapCart(await rest<KiboCart>(`/api/commerce/carts/${cartId}`));
+    },
+
+    async ping() {
+      // Checks both the OAuth credentials and the API host.
+      await gql<{ categoriesTree: { items: unknown[] } }>('query { categoriesTree { items { categoryId } } }');
     },
 
     async removeCartLine(cartId, lineId) {

@@ -1,9 +1,9 @@
 import 'server-only';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { componentRegistry } from '@trika/components';
 import { SiteVersionSchema, validatePage, validateSections, type SiteVersion, type StoreConfig } from '@trika/page-schema';
-import { getTemplate } from '@trika/templates';
+import { applySelection, getTemplate } from '@trika/templates';
 
 /**
  * Page store: every publish writes a new numbered version of the whole site
@@ -55,7 +55,7 @@ export async function publishSite(site: Omit<SiteVersion, 'version' | 'published
   return next;
 }
 
-/** Creates version 1 from the store's template, keeping only the pages the store selected. */
+/** Creates version 1 from the store's template, with the store's page and layout selection applied. */
 async function seedFromTemplate(store: StoreConfig): Promise<SiteVersion> {
   const template = getTemplate(store.templateId);
   if (!template) throw new Error(`Template "${store.templateId}" not found for store "${store.id}"`);
@@ -63,7 +63,7 @@ async function seedFromTemplate(store: StoreConfig): Promise<SiteVersion> {
     storeId: store.id,
     theme: template.theme,
     chrome: template.chrome,
-    pages: template.pages.filter((p) => store.pages.includes(p.type)),
+    pages: applySelection(template, store),
   });
 }
 
@@ -81,4 +81,69 @@ export async function listVersions(storeId: string): Promise<number[]> {
 export async function rollback(storeId: string, version: number): Promise<SiteVersion> {
   const old = await readVersion(storeId, version);
   return publishSite({ storeId, theme: old.theme, chrome: old.chrome, pages: old.pages });
+}
+
+/* ---- Drafts: the page builder edits a draft; publishing turns it into a new version ---- */
+
+export type SiteDraft = Omit<SiteVersion, 'version' | 'publishedAt'> & { basedOn: number; updatedAt: string };
+
+const draftPath = (storeId: string) => path.join(dirFor(storeId), 'draft.json');
+
+/** The store's draft, or a fresh one copied from the live version. */
+export async function getDraft(store: StoreConfig): Promise<{ draft: SiteDraft; exists: boolean }> {
+  try {
+    const raw = JSON.parse(await readFile(draftPath(store.id), 'utf8')) as SiteDraft;
+    const parsed = SiteVersionSchema.omit({ version: true, publishedAt: true }).parse(raw);
+    return { draft: { ...parsed, basedOn: raw.basedOn, updatedAt: raw.updatedAt }, exists: true };
+  } catch {
+    const live = await getPublishedSite(store);
+    return {
+      draft: { storeId: live.storeId, theme: live.theme, chrome: live.chrome, pages: live.pages, basedOn: live.version, updatedAt: live.publishedAt },
+      exists: false,
+    };
+  }
+}
+
+/** Saves the draft after checking every section against the component registry. */
+export async function saveDraft(draft: SiteDraft): Promise<void> {
+  assertValid(draft);
+  await mkdir(dirFor(draft.storeId), { recursive: true });
+  await writeFile(draftPath(draft.storeId), JSON.stringify({ ...draft, updatedAt: new Date().toISOString() }, null, 2));
+}
+
+export async function discardDraft(storeId: string): Promise<void> {
+  await rm(draftPath(storeId), { force: true });
+}
+
+/** Publishes the draft as the next version and removes it. */
+export async function publishDraft(store: StoreConfig): Promise<SiteVersion> {
+  const { draft, exists } = await getDraft(store);
+  if (!exists) throw new Error('There are no unpublished changes');
+  const published = await publishSite({ storeId: draft.storeId, theme: draft.theme, chrome: draft.chrome, pages: draft.pages });
+  await discardDraft(store.id);
+  return published;
+}
+
+/** The site to render: the draft when previewing (falls back to live), otherwise the live version. */
+export async function getSiteForRequest(store: StoreConfig, preview: boolean): Promise<SiteVersion> {
+  const live = await getPublishedSite(store);
+  if (!preview) return live;
+  const { draft, exists } = await getDraft(store);
+  return exists ? { ...live, theme: draft.theme, chrome: draft.chrome, pages: draft.pages } : live;
+}
+
+export interface VersionInfo {
+  version: number;
+  publishedAt: string;
+}
+
+export async function listVersionInfo(storeId: string): Promise<VersionInfo[]> {
+  const versions = await versionsOf(storeId);
+  const infos = await Promise.all(
+    versions.map(async (v) => {
+      const site = await readVersion(storeId, v);
+      return { version: v, publishedAt: site.publishedAt };
+    }),
+  );
+  return infos.reverse();
 }

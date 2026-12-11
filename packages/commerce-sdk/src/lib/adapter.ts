@@ -1,4 +1,4 @@
-import type { Cart, Category, Product, ProductList, ProductQuery } from './types';
+import type { Cart, Category, CheckoutDetails, Order, Product, ProductList, ProductQuery } from './types';
 
 /** Credentials and settings an adapter needs; values come from env or the store config. */
 export type AdapterSettings = Record<string, string | undefined>;
@@ -27,6 +27,18 @@ export interface CommerceAdapter {
   addToCart(cartId: string, productId: string, quantity: number): Promise<Cart>;
   updateCartLine(cartId: string, lineId: string, quantity: number): Promise<Cart>;
   removeCartLine(cartId: string, lineId: string): Promise<Cart>;
+
+  /**
+   * Checkout: an adapter either places orders itself (placeOrder + getOrder)
+   * or hands the shopper to the platform's hosted checkout (hostedCheckoutUrl).
+   */
+  placeOrder?(cartId: string, details: CheckoutDetails): Promise<Order>;
+  getOrder?(orderId: string): Promise<Order | null>;
+  /** Newest first. Used by the Studio's orders view for the built-in OMS. */
+  listOrders?(): Promise<Order[]>;
+  /** Cheap call used to check that the connection settings work. */
+  ping?(): Promise<void>;
+  hostedCheckoutUrl?(cartId: string): string;
 }
 
 export type AdapterFactory = (settings: AdapterSettings) => CommerceAdapter;

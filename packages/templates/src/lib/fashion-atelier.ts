@@ -19,7 +19,7 @@ export const fashionAtelier: Template = {
         props: {
           columns: [
             { heading: 'Shop', links: [{ label: 'New in', href: '/c/women' }, { label: 'Sale', href: '/search?q=' }] },
-            { heading: 'Help', links: [{ label: 'Shipping', href: '/' }, { label: 'Returns', href: '/' }] },
+            { heading: 'Help', links: [{ label: 'Contact', href: '/contact' }, { label: 'FAQ', href: '/faq' }, { label: 'About', href: '/about' }] },
           ],
         },
         slot: 'main',
@@ -118,6 +118,43 @@ export const fashionAtelier: Template = {
           id: 'about-text',
           component: 'rich-text',
           props: { heading: 'Our story', body: 'We make clothes that last.\n\nEvery piece is cut from natural fabrics and made in small runs.' },
+          slot: 'main',
+        },
+      ],
+    },
+    {
+      id: 'contact',
+      type: 'content',
+      title: 'Contact',
+      path: '/contact',
+      layout: 'full-width',
+      sections: [
+        {
+          id: 'contact-info',
+          component: 'contact-details',
+          props: { heading: 'Contact us', text: 'We reply within one working day.', email: 'hello@example.com', phone: '+91 80 0000 0000', hours: 'Mon to Sat, 10:00 to 19:00' },
+          slot: 'main',
+        },
+      ],
+    },
+    {
+      id: 'faq',
+      type: 'content',
+      title: 'FAQ',
+      path: '/faq',
+      layout: 'full-width',
+      sections: [
+        {
+          id: 'faq-list',
+          component: 'faq-list',
+          props: {
+            heading: 'Frequently asked questions',
+            items: [
+              { question: 'How long does delivery take?', answer: 'Orders ship within 2 working days.' },
+              { question: 'Can I return an item?', answer: 'Yes, unworn items can be returned within 14 days.' },
+              { question: 'Which payment methods do you accept?', answer: 'The payment options are shown at checkout.' },
+            ],
+          },
           slot: 'main',
         },
       ],

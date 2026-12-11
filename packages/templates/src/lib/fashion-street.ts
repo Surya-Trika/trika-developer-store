@@ -31,7 +31,7 @@ export const fashionStreet: Template = {
         props: {
           columns: [
             { heading: 'Shop', links: [{ label: 'Men', href: '/c/men' }, { label: 'Women', href: '/c/women' }] },
-            { heading: 'Company', links: [{ label: 'About', href: '/about' }] },
+            { heading: 'Company', links: [{ label: 'About', href: '/about' }, { label: 'Contact', href: '/contact' }, { label: 'FAQ', href: '/faq' }] },
           ],
           note: 'Street. Built on the Trika Developer Store.',
         },
@@ -121,6 +121,43 @@ export const fashionStreet: Template = {
       layout: 'full-width',
       sections: [
         { id: 'about-text', component: 'rich-text', props: { heading: 'About Street', body: 'Small drops, made for everyday wear.' }, slot: 'main' },
+      ],
+    },
+    {
+      id: 'contact',
+      type: 'content',
+      title: 'Contact',
+      path: '/contact',
+      layout: 'full-width',
+      sections: [
+        {
+          id: 'contact-info',
+          component: 'contact-details',
+          props: { heading: 'Contact us', text: 'We reply within one working day.', email: 'hello@example.com', phone: '+91 80 0000 0000', hours: 'Mon to Sat, 10:00 to 19:00' },
+          slot: 'main',
+        },
+      ],
+    },
+    {
+      id: 'faq',
+      type: 'content',
+      title: 'FAQ',
+      path: '/faq',
+      layout: 'full-width',
+      sections: [
+        {
+          id: 'faq-list',
+          component: 'faq-list',
+          props: {
+            heading: 'Frequently asked questions',
+            items: [
+              { question: 'How long does delivery take?', answer: 'Orders ship within 2 working days.' },
+              { question: 'Can I return an item?', answer: 'Yes, unworn items can be returned within 14 days.' },
+              { question: 'Which payment methods do you accept?', answer: 'The payment options are shown at checkout.' },
+            ],
+          },
+          slot: 'main',
+        },
       ],
     },
   ],

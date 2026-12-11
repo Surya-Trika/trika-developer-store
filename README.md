@@ -23,7 +23,33 @@ For `vtex-demo` and `kibo-demo`, add the env variables named in `apps/storefront
 
 ## Studio: create a store with AI
 
-Open http://localhost:3000/studio. The client picks the bundles (site purpose, platform, pages, template) and describes the brand, then clicks **Generate my store**. The AI writes the store's text and picks its colours, the first version is published, and the store opens straight away.
+Open http://localhost:3000/studio. The client goes through eight steps, then clicks **Generate my store**:
+
+1. Brand name and description
+2. Site purpose (only Fashion has templates for now)
+3. Platform: demo catalog, VTEX or Kibo. For VTEX or Kibo the client enters their own connection settings. The connection is tested before the store is created, and the settings are saved encrypted for that store only (`data/secrets/`, ignored by git). Any field left empty uses the server's env value.
+4. Pages: home, listing, product, cart and checkout are required; search, about, contact and FAQ are optional
+5. Template
+6. Listing layout (filters in a sidebar, or full width) and products per row
+7. Checkout and payments. The demo catalog uses the built-in checkout (card, UPI, cash on delivery; no real charge) and the built-in OMS. VTEX hands the shopper to VTEX's own checkout, and orders go to the VTEX OMS. Kibo checkout comes in the next release.
+8. AI writer
+
+The AI writes the store's text and picks its colours, the first version is published, and the store opens straight away. **Your stores**, at the bottom of the Studio, links to each store, its page builder and (for the built-in OMS) its orders.
+
+## Page builder
+
+`/studio/<store>/edit` edits a draft of the site:
+
+- **Sections:** add, remove and reorder them on any page, header or footer.
+- **Section fields:** edit each section's fields, which are built from the component's schema and validated on save.
+- **Catalog data:** choose which products a product grid shows.
+- **Look:** change colours, font and corner radius.
+
+The draft shows in the preview pane and at `?preview=draft`, never on the live store. **Publish** makes it a new version. **Restore** on any earlier version brings it back.
+
+## Checkout and orders
+
+`/checkout` collects contact, address and payment details and places the order through the store's adapter. The shopper then lands on `/order/<id>`. Orders in the built-in OMS are listed at `/studio/<store>/orders`. They are kept in memory, so they are cleared when the server restarts.
 
 - **Gemini:** set `GEMINI_API_KEY` in `apps/storefront/.env.local`. A Google AI Pro subscription does not include an API key, so create one in Google AI Studio.
 - **Local model:** install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and choose **Local model**. No key is needed, and no data leaves the machine.
@@ -85,6 +111,6 @@ Run `npx nx run-many -t lint` to check.
 | Mock adapter | Working end to end, including the cart |
 | VTEX adapter | Catalog, Intelligent Search and the orderForm cart are written but not yet tested against a live account |
 | Kibo adapter | Catalog and search are written but not yet tested. Creating a cart needs shopper auth (next phase) |
-| Checkout | Not started |
-| Studio (setup wizard and AI writer) | Working, tested with fake Gemini and Ollama servers. Not yet run against the live Gemini API |
-| Page builder UI | Next phase. The page store already supports publish and rollback |
+| Checkout | Built-in checkout and orders work on the demo catalog. VTEX hands off to its hosted checkout. Kibo checkout comes next |
+| Studio (setup wizard and AI writer) | Working. The AI was tested with fake Gemini and Ollama servers, not yet with the live Gemini API. VTEX and Kibo connection tests run live when a store is created |
+| Page builder | Working: draft, preview, publish and restore |

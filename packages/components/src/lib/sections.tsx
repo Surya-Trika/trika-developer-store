@@ -336,9 +336,7 @@ export const cartView = defineComponent({
               <span>Subtotal ({cart.itemCount} {cart.itemCount === 1 ? 'item' : 'items'})</span>
               <strong>{formatMoney(cart.subtotal)}</strong>
             </div>
-            <button className="ts-button" type="button" disabled title="Checkout comes in a later phase">
-              {props.checkoutLabel}
-            </button>
+            <a className="ts-button" href="/checkout">{props.checkoutLabel}</a>
           </>
         )}
       </section>
@@ -366,5 +364,52 @@ export const siteFooter = defineComponent({
       </div>
       <p className="ts-muted">{props.note ?? `© ${context.storeName}`}</p>
     </footer>
+  ),
+});
+
+export const contactDetails = defineComponent({
+  label: 'Contact details',
+  description: 'How to reach the store: email, phone, address and opening hours.',
+  props: z.object({
+    heading: z.string().default('Contact us'),
+    text: z.string().optional(),
+    email: z.string().optional(),
+    phone: z.string().optional(),
+    address: z.string().optional(),
+    hours: z.string().optional(),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-contact">
+      <h1 className="ts-section__heading">{props.heading}</h1>
+      {props.text && <p className="ts-contact__intro">{props.text}</p>}
+      <dl className="ts-contact__list">
+        {props.email && (<><dt>Email</dt><dd><a href={`mailto:${props.email}`}>{props.email}</a></dd></>)}
+        {props.phone && (<><dt>Phone</dt><dd><a href={`tel:${props.phone.replace(/\s/g, '')}`}>{props.phone}</a></dd></>)}
+        {props.address && (<><dt>Address</dt><dd>{props.address}</dd></>)}
+        {props.hours && (<><dt>Hours</dt><dd>{props.hours}</dd></>)}
+      </dl>
+    </section>
+  ),
+});
+
+export const faqList = defineComponent({
+  label: 'FAQ',
+  description: 'Questions and answers that open on click.',
+  props: z.object({
+    heading: z.string().default('Frequently asked questions'),
+    items: z.array(z.object({ question: z.string().min(1), answer: z.string().min(1) })).default([]),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-faq">
+      <h1 className="ts-section__heading">{props.heading}</h1>
+      {props.items.map((item) => (
+        <details key={item.question} className="ts-faq__item">
+          <summary>{item.question}</summary>
+          <p>{item.answer}</p>
+        </details>
+      ))}
+    </section>
   ),
 });

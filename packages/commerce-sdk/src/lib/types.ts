@@ -83,3 +83,36 @@ export interface Cart {
   subtotal: Money;
   itemCount: number;
 }
+
+export interface Address {
+  name: string;
+  line1: string;
+  line2?: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  phone?: string;
+}
+
+export interface CheckoutDetails {
+  email: string;
+  shippingAddress: Address;
+  /** Payment method id chosen at checkout, e.g. card, upi, cash-on-delivery. */
+  paymentMethod: string;
+}
+
+export type OrderStatus = 'placed' | 'processing' | 'shipped' | 'cancelled';
+
+export interface Order {
+  id: string;
+  number: string;
+  status: OrderStatus;
+  createdAt: string;
+  email: string;
+  shippingAddress: Address;
+  paymentMethod: string;
+  lines: CartLine[];
+  subtotal: Money;
+  shipping: Money;
+  total: Money;
+}

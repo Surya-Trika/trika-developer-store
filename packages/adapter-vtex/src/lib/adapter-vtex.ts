@@ -17,9 +17,9 @@ export const vtexAdapterInfo: AdapterInfo = {
   label: 'VTEX',
   settings: [
     { key: 'VTEX_ACCOUNT', label: 'Account name', required: true },
-    { key: 'VTEX_ENVIRONMENT', label: 'Environment (default vtexcommercestable)', required: false },
-    { key: 'VTEX_CURRENCY', label: 'Currency code (default USD)', required: false },
-    { key: 'VTEX_SALES_CHANNEL', label: 'Sales channel (default 1)', required: false },
+    { key: 'VTEX_ENVIRONMENT', label: 'Environment', required: false },
+    { key: 'VTEX_CURRENCY', label: 'Currency code', required: false },
+    { key: 'VTEX_SALES_CHANNEL', label: 'Sales channel', required: false },
   ],
 };
 
@@ -223,5 +223,12 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
     updateCartLine: setQuantity,
 
     removeCartLine: (cartId, lineId) => setQuantity(cartId, lineId, 0),
+
+    /** VTEX runs its own checkout; the shopper continues there with this orderForm. */
+    async ping() {
+      await call(`${base}/api/catalog_system/pub/category/tree/1`);
+    },
+
+    hostedCheckoutUrl: (cartId) => `${base}/checkout/?orderFormId=${encodeURIComponent(cartId)}#/cart`,
   };
 }

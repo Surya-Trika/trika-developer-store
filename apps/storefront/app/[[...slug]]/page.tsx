@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import type { CSSProperties } from 'react';
-import { PageRenderer, SectionList, type RenderContext } from '@trika/components';
-import type { Theme } from '@trika/page-schema';
+import type { CommerceAdapter } from '@trika/commerce-sdk';
+import { PageRenderer, type RenderContext } from '@trika/components';
 import { adapterFor } from '../../lib/stores';
 import { currentCartId, currentStore } from '../../lib/request';
-import { getPublishedSite } from '../../lib/site-store';
+import { getSiteForRequest } from '../../lib/site-store';
 import { matchRoute, resolveSections } from '../../lib/resolve';
+import { NotConnected, StoreShell } from '../store-shell';
 
 // Every request renders from the store's current selection and published pages.
 export const dynamic = 'force-dynamic';
@@ -16,22 +16,11 @@ interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-function themeStyle(theme: Theme): CSSProperties {
-  return {
-    ['--ts-primary' as string]: theme.primary,
-    ['--ts-accent' as string]: theme.accent,
-    ['--ts-bg' as string]: theme.background,
-    ['--ts-text' as string]: theme.text,
-    ['--ts-radius' as string]: `${theme.radius}px`,
-    ['--ts-font' as string]: theme.font === 'serif' ? 'Georgia, "Times New Roman", serif' : 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  };
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const store = await currentStore();
   if (!store) return { title: 'Trika Developer Store' };
   const { slug = [] } = await params;
-  const site = await getPublishedSite(store);
+  const site = await getSiteForRequest(store, false);
   const match = matchRoute(slug, site, store);
   return { title: match ? `${match.page.title} | ${store.name}` : store.name };
 }
@@ -46,29 +35,20 @@ export default async function StorePage({ params, searchParams }: Props) {
     Object.entries(rawParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   ) as Record<string, string | undefined>;
 
-  const site = await getPublishedSite(store);
+  const preview = query['preview'] === 'draft';
+  const site = await getSiteForRequest(store, preview);
   const match = matchRoute(slug, site, store);
   if (!match) notFound();
 
-  let adapter;
+  let adapter: CommerceAdapter;
   try {
-    adapter = adapterFor(store);
+    adapter = await adapterFor(store);
   } catch (error) {
-    return (
-      <main className="ts-setup-error">
-        <h1>{store.name} is not connected yet</h1>
-        <p>{(error as Error).message}</p>
-        <p>Add the missing values to the environment and reload.</p>
-      </main>
-    );
+    return <NotConnected store={store} message={(error as Error).message} />;
   }
 
   const cartId = await currentCartId(store.id);
-  const [header, body, footer] = await Promise.all([
-    resolveSections(site.chrome.header, adapter, match, query, cartId),
-    resolveSections(match.page.sections, adapter, match, query, cartId),
-    resolveSections(site.chrome.footer, adapter, match, query, cartId),
-  ]);
+  const body = await resolveSections(match.page.sections, adapter, match, query, cartId);
 
   // Give listing sections the category name for their heading.
   if (match.categorySlug) {
@@ -79,12 +59,8 @@ export default async function StorePage({ params, searchParams }: Props) {
   const context: RenderContext = { storeName: store.name, path: `/${slug.join('/')}`, searchParams: query };
 
   return (
-    <div className="ts-site" style={themeStyle(site.theme)} data-store={store.id} data-site-version={site.version}>
-      <SectionList items={header} context={context} />
-      <main className="ts-main">
-        <PageRenderer layout={match.page.layout} items={body} context={context} />
-      </main>
-      <SectionList items={footer} context={context} />
-    </div>
+    <StoreShell store={store} site={site} adapter={adapter} match={match} context={context} cartId={cartId} preview={preview}>
+      <PageRenderer layout={match.page.layout} items={body} context={context} />
+    </StoreShell>
   );
 }

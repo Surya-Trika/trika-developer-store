@@ -2,6 +2,8 @@ import type { ComponentDefinition } from './types';
 import {
   announcementBar,
   cartView,
+  contactDetails,
+  faqList,
   categoryTiles,
   facetFilters,
   hero,
@@ -31,4 +33,6 @@ export const componentRegistry: Record<string, ComponentDefinition> = {
   'product-detail': productDetail,
   'cart-view': cartView,
   'site-footer': siteFooter,
+  'contact-details': contactDetails,
+  'faq-list': faqList,
 } as Record<string, ComponentDefinition>;

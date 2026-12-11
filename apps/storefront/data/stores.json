@@ -2,37 +2,114 @@
   {
     "id": "atelier-demo",
     "name": "Atelier",
-    "domains": ["atelier.localhost"],
+    "domains": [
+      "atelier.localhost"
+    ],
     "purpose": "fashion",
-    "stack": { "adapter": "mock" },
-    "pages": ["home", "plp", "pdp", "cart", "search", "content"],
-    "templateId": "fashion-atelier"
+    "stack": {
+      "adapter": "mock"
+    },
+    "pages": [
+      "home",
+      "plp",
+      "pdp",
+      "cart",
+      "checkout",
+      "search",
+      "content"
+    ],
+    "templateId": "fashion-atelier",
+    "contentPages": [
+      "about",
+      "contact",
+      "faq"
+    ],
+    "layout": {
+      "plp": "sidebar",
+      "columns": 3
+    },
+    "checkout": {
+      "payments": [
+        "card",
+        "upi",
+        "cash-on-delivery"
+      ],
+      "oms": "built-in"
+    }
   },
   {
     "id": "street-demo",
     "name": "Street",
-    "domains": ["street.localhost"],
+    "domains": [
+      "street.localhost"
+    ],
     "purpose": "fashion",
-    "stack": { "adapter": "mock" },
-    "pages": ["home", "plp", "pdp", "cart", "search"],
-    "templateId": "fashion-street"
+    "stack": {
+      "adapter": "mock"
+    },
+    "pages": [
+      "home",
+      "plp",
+      "pdp",
+      "cart",
+      "checkout",
+      "search"
+    ],
+    "templateId": "fashion-street",
+    "layout": {
+      "plp": "full-width",
+      "columns": 4
+    },
+    "checkout": {
+      "payments": [
+        "card",
+        "upi",
+        "cash-on-delivery"
+      ],
+      "oms": "built-in"
+    }
   },
   {
     "id": "vtex-demo",
     "name": "VTEX demo",
-    "domains": ["vtex.localhost"],
+    "domains": [
+      "vtex.localhost"
+    ],
     "purpose": "fashion",
     "stack": {
       "adapter": "vtex",
-      "env": { "VTEX_ACCOUNT": "VTEX_ACCOUNT", "VTEX_ENVIRONMENT": "VTEX_ENVIRONMENT", "VTEX_CURRENCY": "VTEX_CURRENCY" }
+      "env": {
+        "VTEX_ACCOUNT": "VTEX_ACCOUNT",
+        "VTEX_ENVIRONMENT": "VTEX_ENVIRONMENT",
+        "VTEX_CURRENCY": "VTEX_CURRENCY"
+      }
     },
-    "pages": ["home", "plp", "pdp", "cart", "search"],
-    "templateId": "fashion-street"
+    "pages": [
+      "home",
+      "plp",
+      "pdp",
+      "cart",
+      "checkout",
+      "search"
+    ],
+    "templateId": "fashion-street",
+    "layout": {
+      "plp": "full-width",
+      "columns": 4
+    },
+    "checkout": {
+      "payments": [
+        "platform"
+      ],
+      "oms": "platform"
+    }
   },
   {
     "id": "kibo-demo",
     "name": "Kibo demo",
-    "domains": ["kibo.localhost"],
+    "domains": [
+      "kibo.localhost"
+    ],
     "purpose": "fashion",
     "stack": {
       "adapter": "kibo",
@@ -44,7 +121,24 @@
         "KIBO_CURRENCY": "KIBO_CURRENCY"
       }
     },
-    "pages": ["home", "plp", "pdp", "cart", "search"],
-    "templateId": "fashion-atelier"
+    "pages": [
+      "home",
+      "plp",
+      "pdp",
+      "cart",
+      "checkout",
+      "search"
+    ],
+    "templateId": "fashion-atelier",
+    "layout": {
+      "plp": "sidebar",
+      "columns": 3
+    },
+    "checkout": {
+      "payments": [
+        "platform"
+      ],
+      "oms": "platform"
+    }
   }
 ]

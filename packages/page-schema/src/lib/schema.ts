@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 /** Page types the wizard lets merchants pick. home, plp, pdp and cart are required. */
-export const PageTypeSchema = z.enum(['home', 'plp', 'pdp', 'cart', 'search', 'content']);
+export const PageTypeSchema = z.enum(['home', 'plp', 'pdp', 'cart', 'checkout', 'search', 'content']);
 export type PageType = z.infer<typeof PageTypeSchema>;
 
-export const REQUIRED_PAGES: PageType[] = ['home', 'plp', 'pdp', 'cart'];
+export const REQUIRED_PAGES: PageType[] = ['home', 'plp', 'pdp', 'cart', 'checkout'];
 
 export const LayoutSchema = z.enum(['full-width', 'sidebar', 'grid']);
 export type Layout = z.infer<typeof LayoutSchema>;
@@ -78,6 +78,13 @@ export const TemplateSchema = z.object({
 });
 export type Template = z.infer<typeof TemplateSchema>;
 
+export const PaymentMethodSchema = z.enum(['platform', 'card', 'upi', 'cash-on-delivery']);
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+
+/** Where orders go: the platform's OMS, or the built-in demo OMS. */
+export const OmsSchema = z.enum(['platform', 'built-in']);
+export type Oms = z.infer<typeof OmsSchema>;
+
 /** The wizard's output: everything that decides how a store renders. */
 export const StoreConfigSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
@@ -89,11 +96,25 @@ export const StoreConfigSchema = z.object({
     adapter: z.string().min(1),
     /** Names of env variables holding this store's settings, keyed by adapter setting. */
     env: z.record(z.string(), z.string()).default({}),
+    /** True when the Studio saved this store's own (encrypted) connection settings. */
+    hasCredentials: z.boolean().default(false),
   }),
   pages: z.array(PageTypeSchema).refine((p) => REQUIRED_PAGES.every((r) => p.includes(r)), {
     message: `Pages must include ${REQUIRED_PAGES.join(', ')}`,
   }),
+  /** Ids of the template's content pages to include, e.g. about, contact, faq. */
+  contentPages: z.array(z.string()).default([]),
   templateId: z.string().min(1),
+  layout: z
+    .object({ plp: LayoutSchema.default('sidebar'), columns: z.number().int().min(2).max(4).default(3) })
+    .default({ plp: 'sidebar', columns: 3 }),
+  checkout: z
+    .object({
+      /** "platform" = the platform's own payment setup (VTEX, Kibo). Others apply to the built-in checkout. */
+      payments: z.array(PaymentMethodSchema).min(1).default(['card']),
+      oms: OmsSchema.default('platform'),
+    })
+    .default({ payments: ['card'], oms: 'platform' }),
 });
 export type StoreConfig = z.infer<typeof StoreConfigSchema>;
 

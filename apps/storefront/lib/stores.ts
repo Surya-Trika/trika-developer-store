@@ -6,6 +6,7 @@ import { createMockAdapter, mockAdapterInfo } from '@trika/adapter-mock';
 import { createKiboAdapter, kiboAdapterInfo } from '@trika/adapter-kibo';
 import { createVtexAdapter, vtexAdapterInfo } from '@trika/adapter-vtex';
 import { StoreConfigSchema, type StoreConfig } from '@trika/page-schema';
+import { loadStoreSecrets } from './secrets';
 
 /** Every supported platform. Adding a platform = one more register() call. */
 export const adapters = new AdapterRegistry()
@@ -39,10 +40,14 @@ export async function resolveStore(storeId: string | null, host: string | null):
   return store || null;
 }
 
-/** Builds the store's adapter, reading its settings from the env variables named in the config. */
-export function adapterFor(store: StoreConfig): CommerceAdapter {
-  const settings = Object.fromEntries(
+/**
+ * Builds the store's adapter. Settings come from the env variables named in the
+ * config, overridden by the store's own encrypted settings saved by the Studio.
+ */
+export async function adapterFor(store: StoreConfig): Promise<CommerceAdapter> {
+  const fromEnv = Object.fromEntries(
     Object.entries(store.stack.env).map(([key, envName]) => [key, process.env[envName]]),
   );
-  return adapters.create(store.stack.adapter, settings);
+  const own = store.stack.hasCredentials ? await loadStoreSecrets(store.id) : {};
+  return adapters.create(store.stack.adapter, { ...fromEnv, ...own });
 }

@@ -2,6 +2,8 @@ import { TemplateSchema, type SitePurpose, type Template } from '@trika/page-sch
 import { fashionAtelier } from './lib/fashion-atelier';
 import { fashionStreet } from './lib/fashion-street';
 
+export { applySelection } from './lib/apply-selection';
+
 /** Every template is parsed once at load, so a broken template fails fast. */
 export const templates: Template[] = [fashionAtelier, fashionStreet].map((t) => TemplateSchema.parse(t));
 
