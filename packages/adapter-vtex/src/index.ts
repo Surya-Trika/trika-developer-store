@@ -1,1 +1,1 @@
-export { createVtexAdapter, vtexAdapterInfo } from './lib/adapter-vtex';
+export { createVtexAdapter, DEFAULT_VTEX_ACCOUNT, vtexAdapterInfo } from './lib/adapter-vtex';

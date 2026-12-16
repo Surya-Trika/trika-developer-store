@@ -15,6 +15,7 @@ export type SectionData =
 export interface RenderContext {
   storeId?: string;
   storeName: string;
+  shopperName?: string;
   preview?: boolean;
   path: string;
   searchParams: Record<string, string | undefined>;

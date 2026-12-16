@@ -3,10 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { componentRegistry } from '@trika/components';
 import type { Section, SiteVersion } from '@trika/page-schema';
+import { DEFAULT_VTEX_ACCOUNT } from '@trika/adapter-vtex';
 import { ADDABLE, fieldLabel, fieldsFor } from '../../../../lib/builder/fields';
+import { loadStoreSecrets } from '../../../../lib/secrets';
 import { getDraft, getPublishedSite, listVersionInfo } from '../../../../lib/site-store';
 import { adapterFor, getStore } from '../../../../lib/stores';
 import { BackButton } from '../../back-button';
+import { connectStoreAction, resetVtexAccountAction } from '../actions';
 import {
   addSectionAction,
   discardAction,
@@ -17,13 +20,17 @@ import {
   updateSectionAction,
   updateThemeAction,
 } from './actions';
+import { ArchitectureDiagram } from './architecture-diagram';
+import { PreviewFrame } from './preview-frame';
+import { PreviewSync } from './preview-sync';
+import { ThemePatternEditor } from './theme-pattern-editor';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Page builder | Studio' };
 
 interface Props {
   params: Promise<{ storeId: string }>;
-  searchParams: Promise<{ page?: string; section?: string; notice?: string; error?: string }>;
+  searchParams: Promise<{ page?: string; section?: string; notice?: string; error?: string; previewPath?: string; sync?: string }>;
 }
 
 const label = fieldLabel;
@@ -34,8 +41,14 @@ async function previewPath(storeId: string, page: SiteVersion['pages'][number] |
   if (!store || !page) return '/';
   try {
     const adapter = await adapterFor(store);
-    if (page.type === 'plp') return `/c/${(await adapter.listCategories())[0]?.slug ?? ''}`;
-    if (page.type === 'pdp') return `/p/${(await adapter.listProducts({ pageSize: 1 })).items[0]?.slug ?? ''}`;
+    if (page.type === 'plp') {
+      const slug = (await adapter.listCategories())[0]?.slug;
+      return slug ? `/c/${slug}` : '/c';
+    }
+    if (page.type === 'pdp') {
+      const slug = (await adapter.listProducts({ pageSize: 1 })).items[0]?.slug;
+      return slug ? `/p/${slug}` : '/';
+    }
   } catch {
     return '/';
   }
@@ -64,12 +77,22 @@ export default async function BuilderPage({ params, searchParams }: Props) {
     </>
   );
   const sep = (path: string) => (path.includes('?') ? '&' : '?');
-  const path = pageKey === 'header' || pageKey === 'footer' || pageKey === 'theme' ? '/' : await previewPath(storeId, page);
+  const safePreviewPath = q.previewPath && q.previewPath.startsWith('/') && !q.previewPath.startsWith('//') ? q.previewPath : undefined;
+  const path =
+    safePreviewPath ??
+    (pageKey === 'header' || pageKey === 'footer' || pageKey === 'theme' || pageKey === 'vtex' || pageKey === 'architecture'
+      ? '/'
+      : await previewPath(storeId, page));
   const previewUrl = `${path}${sep(path)}store=${storeId}&preview=draft`;
   const editUrl = (params: Record<string, string>) => `/studio/${storeId}/edit?${new URLSearchParams(params)}`;
 
   return (
     <div className="st st-builder">
+      <PreviewSync
+        storeId={storeId}
+        currentPageKey={pageKey}
+        pages={draft.pages.map((p) => ({ id: p.id, type: p.type, path: p.path }))}
+      />
       <header className="st-top">
         <BackButton href="/studio/stores" />
         <Link className="st-logo" href="/studio">Trika Developer Store</Link>
@@ -103,6 +126,10 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           <Link href={editUrl({ page: 'header' })} className={pageKey === 'header' ? 'is-active' : ''}>Header</Link>
           <Link href={editUrl({ page: 'footer' })} className={pageKey === 'footer' ? 'is-active' : ''}>Footer</Link>
           <Link href={editUrl({ page: 'theme' })} className={pageKey === 'theme' ? 'is-active' : ''}>Brand, colours &amp; font</Link>
+          {store.stack.adapter === 'vtex' && (
+            <Link href={editUrl({ page: 'vtex' })} className={pageKey === 'vtex' ? 'is-active' : ''}>VTEX account</Link>
+          )}
+          <Link href={editUrl({ page: 'architecture' })} className={pageKey === 'architecture' ? 'is-active' : ''}>Architecture diagram</Link>
           <h3>Versions</h3>
           <ul className="st-versions">
             {versions.map((v) => (
@@ -118,8 +145,92 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           </ul>
         </nav>
 
-        <section className="st-builder__main">
-          {pageKey === 'theme' ? (() => {
+        {pageKey === 'architecture' ? (
+          <ArchitectureDiagram
+            storeId={store.id}
+            storeName={store.name}
+            adapter={store.stack.adapter}
+            templateId={store.templateId}
+            liveVersion={live.version}
+            pageCount={draft.pages.length}
+            packages={store.stack.packages ?? []}
+          />
+        ) : (
+          <>
+            <section className="st-builder__main">
+          {pageKey === 'vtex' && store.stack.adapter === 'vtex' ? await (async () => {
+            const secrets = await loadStoreSecrets(storeId);
+            const envAccount = process.env['VTEX_ACCOUNT']?.trim();
+            const activeAccount = secrets['VTEX_ACCOUNT'] || envAccount || DEFAULT_VTEX_ACCOUNT;
+            const sourceLabel = secrets['VTEX_ACCOUNT']
+              ? 'Custom store account'
+              : envAccount
+                ? 'Server environment'
+                : 'Built-in default';
+            return (
+              <div className="st-panel">
+                <div className="st-pattern-head">
+                  <h2>VTEX account management</h2>
+                  <span className="st-status">{sourceLabel}: {activeAccount}</span>
+                </div>
+                <p className="st-muted">
+                  Connect your own VTEX account or leave Account name blank to use the built-in <code>{DEFAULT_VTEX_ACCOUNT}</code> demo catalog.
+                </p>
+                <form action={connectStoreAction} className="st-pattern-editor">
+                  <input type="hidden" name="storeId" value={storeId} />
+                  <input type="hidden" name="adapterId" value="vtex" />
+                  <input type="hidden" name="returnTo" value={`/studio/${storeId}/edit?page=vtex`} />
+                  <label className="st-field">
+                    Account name
+                    <input
+                      name="cred.VTEX_ACCOUNT"
+                      type="text"
+                      defaultValue={secrets['VTEX_ACCOUNT'] ?? ''}
+                      placeholder={`e.g. mystore (defaults to ${DEFAULT_VTEX_ACCOUNT})`}
+                    />
+                  </label>
+                  <div className="st-theme-grid">
+                    <label className="st-field">
+                      Environment
+                      <input
+                        name="cred.VTEX_ENVIRONMENT"
+                        type="text"
+                        defaultValue={secrets['VTEX_ENVIRONMENT'] ?? 'vtexcommercestable'}
+                        placeholder="vtexcommercestable"
+                      />
+                    </label>
+                    <label className="st-field">
+                      Currency code
+                      <input
+                        name="cred.VTEX_CURRENCY"
+                        type="text"
+                        defaultValue={secrets['VTEX_CURRENCY'] ?? 'USD'}
+                        placeholder="USD"
+                      />
+                    </label>
+                    <label className="st-field">
+                      Sales channel
+                      <input
+                        name="cred.VTEX_SALES_CHANNEL"
+                        type="text"
+                        defaultValue={secrets['VTEX_SALES_CHANNEL'] ?? '1'}
+                        placeholder="1"
+                      />
+                    </label>
+                  </div>
+                  <div className="st-inline">
+                    <button className="st-submit" type="submit">Test &amp; connect VTEX</button>
+                  </div>
+                </form>
+                {secrets['VTEX_ACCOUNT'] && (
+                  <form action={resetVtexAccountAction}>
+                    <input type="hidden" name="storeId" value={storeId} />
+                    <button className="st-secondary" type="submit">Reset to default ({DEFAULT_VTEX_ACCOUNT})</button>
+                  </form>
+                )}
+              </div>
+            );
+          })() : pageKey === 'theme' ? (() => {
             const headerSection = draft.chrome.header.find((s) => s.component === 'site-header');
             const currentLogo = typeof headerSection?.props['logo'] === 'string' ? headerSection.props['logo'] : store.name;
             const currentLogoUrl = typeof headerSection?.props['logoUrl'] === 'string' ? headerSection.props['logoUrl'] : '';
@@ -141,19 +252,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                     <input name="logoUrl" type="text" defaultValue={currentLogoUrl} placeholder="https://... (optional)" />
                   </label>
                 </div>
-                <div className="st-theme-grid">
-                  {(['primary', 'accent', 'background', 'text'] as const).map((k) => (
-                    <label key={k} className="st-field">{label(k)}<input type="color" name={k} defaultValue={draft.theme[k]} /></label>
-                  ))}
-                  <label className="st-field">
-                    Font
-                    <select name="font" defaultValue={draft.theme.font}>
-                      <option value="sans">Sans serif</option>
-                      <option value="serif">Serif</option>
-                    </select>
-                  </label>
-                  <label className="st-field">Corner radius (px)<input type="number" name="radius" min={0} max={24} defaultValue={draft.theme.radius} /></label>
-                </div>
+                <ThemePatternEditor initialTheme={draft.theme} />
                 <button className="st-submit" type="submit">Save to draft</button>
               </form>
             );
@@ -246,15 +345,17 @@ export default async function BuilderPage({ params, searchParams }: Props) {
               )}
             </>
           )}
-        </section>
+            </section>
 
-        <section className="st-builder__preview">
-          <div className="st-builder__preview-bar">
-            <span>Draft preview</span>
-            <a href={previewUrl} target="_blank" rel="noreferrer">Open in new tab</a>
-          </div>
-          <iframe key={previewUrl + (q.notice ?? '')} src={`${previewUrl}&embed=1`} title="Draft preview" />
-        </section>
+            <section className="st-builder__preview">
+              <div className="st-builder__preview-bar">
+                <span>Draft preview</span>
+                <a href={previewUrl} target="_blank" rel="noreferrer">Open in new tab</a>
+              </div>
+              <PreviewFrame src={`${previewUrl}&embed=1`} reloadKey={q.notice ?? ''} synced={q.sync === '1'} />
+            </section>
+          </>
+        )}
       </div>
     </div>
   );

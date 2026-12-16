@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { PageRenderer, type RenderContext } from '@trika/components';
@@ -39,20 +39,31 @@ export default async function StorePage({ params, searchParams }: Props) {
     Object.entries(rawParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   ) as Record<string, string | undefined>;
 
-  // Plain "/" without "?store=" always renders the Trika Technologies Developer Store homepage.
-  if (slug.length === 0 && !query['store']) {
+  const [cookieStore, headerList] = await Promise.all([cookies(), headers()]);
+  const embedPreviewCookie = cookieStore.get('embed_preview')?.value;
+  const referer = headerList.get('referer') ?? '';
+  const isEmbedReq = query['embed'] === '1' || Boolean(embedPreviewCookie) || /\/studio\/[^/]+\/edit/.test(referer);
+
+  // Plain "/" without "?store=" renders the Trika LandingPage only outside embedded edit previews.
+  if (slug.length === 0 && !query['store'] && !isEmbedReq) {
     const [user, stores] = await Promise.all([getSessionUser(), listStores()]);
     const userStores = stores.filter((s) => !isBuiltInDemoStore(s.id));
     return <LandingPage user={user} storeCount={userStores.length} />;
   }
 
   const store = await currentStore();
-  if (!store) redirect('/');
+  if (!store) {
+    if (isEmbedReq) notFound();
+    redirect('/');
+  }
 
-  const previewCookie = (await cookies()).get('preview_store')?.value;
+  const previewCookie = cookieStore.get('preview_store')?.value;
+  const isFromEdit = /\/studio\/[^/]+\/edit/.test(referer);
+  const isEmbed = query['embed'] === '1' || (isFromEdit && query['preview'] !== 'live' && embedPreviewCookie === store.id);
+  if (isEmbed) query['embed'] = '1';
   const preview =
     query['preview'] === 'draft' ||
-    (query['preview'] !== 'live' && query['embed'] !== '1' && previewCookie === store.id);
+    (query['preview'] !== 'live' && (embedPreviewCookie === store.id || (!isEmbed && previewCookie === store.id)));
   const site = await getSiteForRequest(store, preview);
   const match = matchRoute(slug, site, store);
   if (!match) notFound();

@@ -1,5 +1,6 @@
 import 'server-only';
-import { redirect } from 'next/navigation';
+import { cookies } from 'next/headers';
+import { notFound, redirect } from 'next/navigation';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import type { SiteVersion, StoreConfig } from '@trika/page-schema';
 import { currentCartId, currentStore } from './request';
@@ -17,7 +18,11 @@ export interface StoreRequest {
 /** Loads the store, live site, adapter and cart for pages outside the page builder (checkout, orders). */
 export async function loadStoreRequest(): Promise<StoreRequest> {
   const store = await currentStore();
-  if (!store) redirect('/studio');
+  if (!store) {
+    const isEmbed = Boolean((await cookies()).get('embed_preview')?.value);
+    if (isEmbed) notFound();
+    redirect('/studio');
+  }
   const site = await getSiteForRequest(store, false);
   const cartId = await currentCartId(store.id);
   try {

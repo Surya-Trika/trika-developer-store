@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { formatMoney } from '@trika/commerce-sdk';
+import { getShopperUser } from '../../lib/auth';
 import { loadStoreRequest } from '../../lib/store-request';
 import { NotConnected, StoreShell } from '../store-shell';
 import { placeOrderAction } from './actions';
@@ -17,7 +18,10 @@ const PAYMENT_LABELS: Record<string, { label: string; note: string }> = {
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  const { store, site, adapter, adapterError, cartId } = await loadStoreRequest();
+  const [{ store, site, adapter, adapterError, cartId }, shopper] = await Promise.all([
+    loadStoreRequest(),
+    getShopperUser(),
+  ]);
   if (!adapter) return <NotConnected store={store} message={adapterError ?? 'Unknown error'} />;
 
   // Platforms with their own checkout (VTEX) take over from here.
@@ -43,12 +47,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
               {error && <p className="ts-form-error" role="alert">{error}</p>}
               <fieldset>
                 <legend>Contact</legend>
-                <label>Email<input name="email" type="email" autoComplete="email" required /></label>
+                <label>Email<input name="email" type="email" autoComplete="email" defaultValue={shopper?.email ?? ''} required /></label>
                 <label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" /></label>
               </fieldset>
               <fieldset>
                 <legend>Shipping address</legend>
-                <label>Full name<input name="name" autoComplete="name" required /></label>
+                <label>Full name<input name="name" autoComplete="name" defaultValue={shopper?.name ?? ''} required /></label>
                 <label>Address<input name="line1" autoComplete="address-line1" required /></label>
                 <label>Apartment, suite (optional)<input name="line2" autoComplete="address-line2" /></label>
                 <div className="ts-checkout__row">

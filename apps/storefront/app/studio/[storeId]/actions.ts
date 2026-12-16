@@ -27,10 +27,26 @@ export async function connectStoreAction(formData: FormData) {
   } catch (error) {
     const msg = encodeURIComponent((error as Error).message.slice(0, 200));
     const sep = returnTo.includes('?') ? '&' : '?';
-    redirect(`${returnTo}${sep}connectError=${msg}`);
+    const param = returnTo.includes('/studio/') ? 'error' : 'connectError';
+    redirect(`${returnTo}${sep}${param}=${msg}`);
   }
 
   revalidatePath(`/studio/${storeId}`);
+  revalidatePath(`/studio/${storeId}/edit`);
   revalidatePath('/');
+  if (returnTo.includes('/studio/')) {
+    const sep = returnTo.includes('?') ? '&' : '?';
+    redirect(`${returnTo}${sep}notice=${encodeURIComponent(`${info.label} account connected & verified`)}`);
+  }
   redirect(returnTo);
+}
+
+export async function resetVtexAccountAction(formData: FormData) {
+  const storeId = String(formData.get('storeId') ?? '').trim();
+  if (!storeId) return;
+  await saveStoreSecrets(storeId, {});
+  revalidatePath(`/studio/${storeId}`);
+  revalidatePath(`/studio/${storeId}/edit`);
+  revalidatePath('/');
+  redirect(`/studio/${storeId}/edit?page=vtex&notice=${encodeURIComponent('Reset to default VTEX account (trika)')}`);
 }

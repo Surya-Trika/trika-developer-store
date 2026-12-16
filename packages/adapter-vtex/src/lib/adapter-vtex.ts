@@ -12,11 +12,13 @@ import {
   type SortOption,
 } from '@trika/commerce-sdk';
 
+export const DEFAULT_VTEX_ACCOUNT = 'trika';
+
 export const vtexAdapterInfo: AdapterInfo = {
   id: 'vtex',
   label: 'VTEX',
   settings: [
-    { key: 'VTEX_ACCOUNT', label: 'Account name', required: true },
+    { key: 'VTEX_ACCOUNT', label: 'Account name', required: false },
     { key: 'VTEX_ENVIRONMENT', label: 'Environment', required: false },
     { key: 'VTEX_CURRENCY', label: 'Currency code', required: false },
     { key: 'VTEX_SALES_CHANNEL', label: 'Sales channel', required: false },
@@ -75,7 +77,7 @@ const SORTS: Record<SortOption, string> = {
 
 export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
   requireSettings(vtexAdapterInfo, settings);
-  const account = settings['VTEX_ACCOUNT'] as string;
+  const account = settings['VTEX_ACCOUNT']?.trim() || DEFAULT_VTEX_ACCOUNT;
   const environment = settings['VTEX_ENVIRONMENT'] || 'vtexcommercestable';
   const currency = settings['VTEX_CURRENCY'] || 'USD';
   const salesChannel = settings['VTEX_SALES_CHANNEL'] || '1';
@@ -189,21 +191,22 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
         });
       walk(tree);
 
-      const topLevel = out.filter((c) => !c.parentId && c.name.trim().length > 1).slice(0, 10);
+      const topLevel = out.filter((c) => !c.parentId && c.name.trim().length > 1).slice(0, 12);
       const checks = await Promise.all(
         topLevel.map(async (c) => {
           try {
-            const items = await call<VtexProduct[]>(
-              `${base}/api/catalog_system/pub/products/search?fq=C:/${encodeURIComponent(c.id)}/&_from=0&_to=0&sc=${salesChannel}`,
+            const fp = await facetPath({ categorySlug: c.slug });
+            const suffix = fp ? `/${fp}` : '';
+            const res = await call<{ products: VtexProduct[] }>(
+              `${search}/product_search${suffix}?page=1&count=1&locale=en-US&sc=${salesChannel}`,
             );
-            return items.length > 0 ? c.id : null;
+            return res.products.length > 0 ? c.id : null;
           } catch {
-            return c.id;
+            return null;
           }
         }),
       );
       const workingIds = new Set(checks.filter((id): id is string => Boolean(id)));
-      if (workingIds.size === 0) return out;
       return out.filter((c) => (c.parentId ? workingIds.has(c.parentId) : workingIds.has(c.id)));
     })();
     return cachedCategories;
@@ -216,6 +219,80 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
         body: JSON.stringify({ orderItems: [{ index: Number(lineId), quantity }] }),
       }),
     );
+
+  function buildFallbackFacets(products: Product[]): Facet[] {
+    const facets: Facet[] = [];
+    const brands = new Map<string, number>();
+    for (const p of products) {
+      const b = p.brand?.trim();
+      if (b) brands.set(b, (brands.get(b) ?? 0) + 1);
+    }
+    if (brands.size > 0) {
+      facets.push({
+        key: 'brand',
+        label: 'Brand',
+        values: [...brands.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([value, count]) => ({ value, label: value, count })),
+      });
+    }
+
+    const priceBuckets: { value: string; label: string; min: number; max: number }[] = [
+      { value: '0:10', label: `Under ${currency} 10`, min: 0, max: 10 },
+      { value: '10:25', label: `${currency} 10 – 25`, min: 10, max: 25 },
+      { value: '25:50', label: `${currency} 25 – 50`, min: 25, max: 50 },
+      { value: '50:100000', label: `${currency} 50+`, min: 50, max: Number.POSITIVE_INFINITY },
+    ];
+    const priceValues = priceBuckets
+      .map((b) => ({
+        value: b.value,
+        label: b.label,
+        count: products.filter((p) => {
+          const amt = p.price.amount / 100;
+          return amt >= b.min && amt < b.max;
+        }).length,
+      }))
+      .filter((v) => v.count > 0);
+    if (priceValues.length > 0) {
+      facets.push({ key: 'price', label: 'Price', values: priceValues });
+    }
+
+    const inStockCount = products.filter((p) => p.inStock).length;
+    const onSaleCount = products.filter((p) => Boolean(p.listPrice)).length;
+    const availValues = [
+      ...(inStockCount > 0 ? [{ value: 'in-stock', label: 'In stock', count: inStockCount }] : []),
+      ...(onSaleCount > 0 ? [{ value: 'on-sale', label: 'On sale', count: onSaleCount }] : []),
+    ];
+    if (availValues.length > 0) {
+      facets.push({ key: 'availability', label: 'Availability', values: availValues });
+    }
+    return facets;
+  }
+
+  function applyFallbackFilters(products: Product[], filters?: Record<string, string[]>): Product[] {
+    if (!filters) return products;
+    return products.filter((p) => {
+      for (const [key, values] of Object.entries(filters)) {
+        if (!values.length) continue;
+        if (key === 'brand') {
+          if (!p.brand || !values.some((v) => v.toLowerCase() === p.brand?.toLowerCase())) return false;
+        } else if (key === 'price') {
+          const amt = p.price.amount / 100;
+          const ok = values.some((v) => {
+            const [minS, maxS] = v.split(':');
+            const min = Number(minS) || 0;
+            const max = maxS ? Number(maxS) : Number.POSITIVE_INFINITY;
+            return amt >= min && amt <= max;
+          });
+          if (!ok) return false;
+        } else if (key === 'availability') {
+          const ok = values.some((v) => (v === 'in-stock' ? p.inStock : v === 'on-sale' ? Boolean(p.listPrice) : true));
+          if (!ok) return false;
+        }
+      }
+      return true;
+    });
+  }
 
   return {
     info: vtexAdapterInfo,
@@ -248,7 +325,8 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
         ]);
 
         if (result.products.length > 0) {
-          const facets: Facet[] = facetRes.facets
+          const mapped = result.products.map(mapProduct);
+          let facets: Facet[] = facetRes.facets
             .filter((f) => !f.hidden)
             .map((f) => ({
               key: f.key,
@@ -260,7 +338,10 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
                   count: v.quantity,
                 }))
                 .filter((v) => v.value !== ''),
-            }));
+            }))
+            .filter((f) => f.values.length > 0);
+
+          if (facets.length === 0) facets = buildFallbackFacets(mapped);
 
           // VTEX recomputes price ranges once one is applied, so the selected range can drop out of
           // the list; keep every selected value listed so it shows as active and can be cleared.
@@ -275,7 +356,8 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
             }
           }
 
-          return { items: result.products.map(mapProduct), total: result.recordsFiltered, page, pageSize, facets };
+          const filtered = q.filters?.['availability'] ? applyFallbackFilters(mapped, { availability: q.filters['availability'] }) : mapped;
+          return { items: filtered, total: q.filters?.['availability'] ? filtered.length : result.recordsFiltered, page, pageSize, facets };
         }
       } catch {
         // Fall through to Catalog System search below.
@@ -307,7 +389,10 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
       if (legacySort) legacy.set('O', legacySort);
 
       const items = await call<VtexProduct[]>(`${base}/api/catalog_system/pub/products/search?${legacy}`);
-      return { items: items.map(mapProduct), total: items.length, page, pageSize, facets: [] };
+      const mapped = items.map(mapProduct);
+      const facets = buildFallbackFacets(mapped);
+      const filtered = applyFallbackFilters(mapped, q.filters);
+      return { items: filtered, total: filtered.length, page, pageSize, facets };
     },
 
     listCategories: flattenCategories,

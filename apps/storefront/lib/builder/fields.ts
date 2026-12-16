@@ -96,7 +96,17 @@ export function propsFromForm(component: string, form: FormData): { props?: Reco
 
 /** Sections a merchant can add from the builder, with starting content. */
 export const ADDABLE: Record<string, Pick<Section, 'props' | 'data'>> = {
-  hero: { props: { heading: 'New heading', subheading: 'Add a short line here.', ctaLabel: 'Shop now', ctaHref: '/', align: 'left', tone: 'primary' } },
+  hero: {
+    props: {
+      eyebrow: 'Season 2026',
+      heading: 'Elevated essentials for modern living',
+      subheading: 'Thoughtfully crafted pieces designed for everyday comfort, durability, and effortless style.',
+      ctaLabel: 'Explore collection',
+      ctaHref: '/c',
+      align: 'left',
+      tone: 'primary',
+    },
+  },
   'bento-grid': {
     props: {
       heading: 'Designed for modern commerce',
@@ -158,11 +168,43 @@ export const ADDABLE: Record<string, Pick<Section, 'props' | 'data'>> = {
       buttonLabel: 'Subscribe',
     },
   },
-  'product-grid': { props: { heading: 'Featured products', columns: 4 }, data: { source: 'collection', value: 'new', limit: 4 } },
+  'product-grid': {
+    props: { heading: 'Featured slider', columns: 4, layout: 'slider', ctaLabel: 'View all', ctaHref: '/c' },
+    data: { source: 'collection', value: 'new', limit: 8 },
+  },
   'category-tiles': { props: { heading: 'Shop by category' }, data: { source: 'categories' } },
-  'promo-banner': { props: { heading: 'New offer', text: 'Describe the offer.', ctaLabel: 'Shop now', ctaHref: '/' } },
-  'rich-text': { props: { heading: 'About us', body: 'Write something here.' } },
-  'announcement-bar': { props: { text: 'Free shipping on all orders' } },
-  'contact-details': { props: { heading: 'Contact us', email: 'hello@example.com' } },
-  'faq-list': { props: { heading: 'Frequently asked questions', items: [{ question: 'Question?', answer: 'Answer.' }] } },
+  'promo-banner': {
+    props: {
+      heading: 'Limited-time seasonal edit — up to 25% off',
+      text: 'Complimentary express shipping on orders over $100.',
+      ctaLabel: 'Shop the edit',
+      ctaHref: '/c',
+    },
+  },
+  'rich-text': {
+    props: {
+      heading: 'Our craft & philosophy',
+      body: 'We partner with independent studios and ethical manufacturers to bring you enduring products built for daily use.\n\nEvery release is tested for longevity, comfort, and minimal environmental footprint.',
+    },
+  },
+  'announcement-bar': { props: { text: 'Free express shipping on all orders over $100 · 30-day returns' } },
+  'contact-details': {
+    props: {
+      heading: 'Get in touch',
+      email: 'support@trikastore.example',
+      phone: '+91 80 4123 4567',
+      address: '42 Residency Road, Bengaluru 560025',
+      hours: 'Mon–Sat, 9:30 AM – 6:30 PM IST',
+    },
+  },
+  'faq-list': {
+    props: {
+      heading: 'Frequently asked questions',
+      items: [
+        { question: 'How fast do orders ship?', answer: 'In-stock items dispatch within 24 hours with live tracking.' },
+        { question: 'What is your return policy?', answer: 'You can return or exchange unworn items within 30 days of delivery.' },
+        { question: 'Do you support international delivery?', answer: 'Yes, we ship to 30+ countries with duties calculated at checkout.' },
+      ],
+    },
+  },
 };

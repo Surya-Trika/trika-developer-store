@@ -121,8 +121,8 @@ function buildPreset(spec: PresetSpec): Template {
           {
             id: 'bestsellers',
             component: 'product-grid',
-            props: { heading: 'Bestsellers', columns: spec.columns },
-            data: { source: 'collection', value: 'bestsellers', limit: 4 },
+            props: { heading: 'Bestsellers', columns: spec.columns, layout: 'slider', ctaLabel: 'View all', ctaHref: '/c' },
+            data: { source: 'collection', value: 'bestsellers', limit: 8 },
             slot: 'main',
           },
           {

@@ -54,7 +54,7 @@ const PAYMENTS = [
 ];
 
 const PLACEHOLDERS: Record<string, string> = {
-  VTEX_ACCOUNT: 'e.g. mystore',
+  VTEX_ACCOUNT: 'e.g. mystore (optional — defaults to trika)',
   VTEX_ENVIRONMENT: 'vtexcommercestable',
   VTEX_CURRENCY: 'USD',
   VTEX_SALES_CHANNEL: '1',
@@ -374,7 +374,7 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
           ))}
           <label className="st-check">
             <input type="checkbox" name="pages" value="search" defaultChecked={many('pages', ['search']).includes('search')} />
-            Search results
+            <span>Search results <small>includes live search dropdown</small></span>
           </label>
           {CONTENT.map((p) => (
             <label key={p.id} className="st-check">

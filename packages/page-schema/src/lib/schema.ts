@@ -47,12 +47,47 @@ export const PageSchema = z.object({
 });
 export type Page = z.infer<typeof PageSchema>;
 
+export const FONT_OPTIONS = [
+  { id: 'sans', label: 'Sans serif (System)', category: 'System', stack: 'system-ui, -apple-system, "Segoe UI", sans-serif' },
+  { id: 'serif', label: 'Serif (Classic)', category: 'System', stack: 'Georgia, "Times New Roman", serif' },
+  { id: 'inter', label: 'Inter', category: 'Business Sans', stack: '"Inter", system-ui, sans-serif' },
+  { id: 'plus-jakarta', label: 'Plus Jakarta Sans', category: 'Startup & Product', stack: '"Plus Jakarta Sans", system-ui, sans-serif' },
+  { id: 'dm-sans', label: 'DM Sans', category: 'Geometric Sans', stack: '"DM Sans", system-ui, sans-serif' },
+  { id: 'manrope', label: 'Manrope', category: 'Fintech & B2B', stack: '"Manrope", system-ui, sans-serif' },
+  { id: 'space-grotesk', label: 'Space Grotesk', category: 'Tech & Developer', stack: '"Space Grotesk", system-ui, sans-serif' },
+  { id: 'outfit', label: 'Outfit', category: 'Modern Retail', stack: '"Outfit", system-ui, sans-serif' },
+  { id: 'poppins', label: 'Poppins', category: 'Friendly Commerce', stack: '"Poppins", system-ui, sans-serif' },
+  { id: 'playfair', label: 'Playfair Display', category: 'Luxury Editorial', stack: '"Playfair Display", Georgia, serif' },
+  { id: 'merriweather', label: 'Merriweather', category: 'Heritage Serif', stack: '"Merriweather", Georgia, serif' },
+  { id: 'jetbrains-mono', label: 'JetBrains Mono', category: 'Developer Mono', stack: '"JetBrains Mono", ui-monospace, monospace' },
+] as const;
+
+export const FontSchema = z.enum([
+  'sans',
+  'serif',
+  'inter',
+  'plus-jakarta',
+  'dm-sans',
+  'manrope',
+  'space-grotesk',
+  'outfit',
+  'poppins',
+  'playfair',
+  'merriweather',
+  'jetbrains-mono',
+]);
+export type ThemeFont = z.infer<typeof FontSchema>;
+
+export function fontStackFor(font: ThemeFont | string | undefined): string {
+  return FONT_OPTIONS.find((f) => f.id === font)?.stack ?? FONT_OPTIONS[0].stack;
+}
+
 export const ThemeSchema = z.object({
   primary: z.string(),
   accent: z.string(),
   background: z.string(),
   text: z.string(),
-  font: z.enum(['sans', 'serif']).default('sans'),
+  font: FontSchema.default('sans'),
   radius: z.number().min(0).max(24).default(8),
 });
 export type Theme = z.infer<typeof ThemeSchema>;

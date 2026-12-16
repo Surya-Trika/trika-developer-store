@@ -1,11 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { SectionList, type RenderContext } from '@trika/components';
-import type { SiteVersion, StoreConfig, Theme } from '@trika/page-schema';
-import { getSessionUser } from '../lib/auth';
+import { fontStackFor, type SiteVersion, type StoreConfig, type Theme } from '@trika/page-schema';
+import { getSessionUser, getShopperUser } from '../lib/auth';
 import { resolveSections, type RouteMatch } from '../lib/resolve';
 import { adapters } from '../lib/stores';
 import { connectStoreAction } from './studio/[storeId]/actions';
+import { SearchDropdown } from './search-dropdown';
+import { ShopperAuthModal } from './shopper-auth-modal';
 
 export function themeStyle(theme: Theme): CSSProperties {
   return {
@@ -14,8 +16,7 @@ export function themeStyle(theme: Theme): CSSProperties {
     ['--ts-bg' as string]: theme.background,
     ['--ts-text' as string]: theme.text,
     ['--ts-radius' as string]: `${theme.radius}px`,
-    ['--ts-font' as string]:
-      theme.font === 'serif' ? 'Georgia, "Times New Roman", serif' : 'system-ui, -apple-system, "Segoe UI", sans-serif',
+    ['--ts-font' as string]: fontStackFor(theme.font),
   };
 }
 
@@ -33,11 +34,13 @@ interface ShellProps {
 /** The store's theme, header and footer around any page, including checkout and order pages. */
 export async function StoreShell({ store, site, adapter, match, context, cartId, preview, children }: ShellProps) {
   const isEmbed = context.searchParams?.['embed'] === '1';
-  const [header, footer, sessionUser] = await Promise.all([
+  const [header, footer, sessionUser, shopperUser] = await Promise.all([
     resolveSections(site.chrome.header, adapter, match, context.searchParams, cartId),
     resolveSections(site.chrome.footer, adapter, match, context.searchParams, cartId),
     !isEmbed ? getSessionUser() : Promise.resolve(null),
+    getShopperUser(),
   ]);
+  const shellContext: RenderContext = { ...context, shopperName: context.shopperName ?? shopperUser?.name };
   const showEditorBar = !isEmbed && (preview || Boolean(sessionUser));
   return (
     <div className="ts-site" style={themeStyle(site.theme)} data-store={store.id} data-site-version={site.version}>
@@ -47,9 +50,11 @@ export async function StoreShell({ store, site, adapter, match, context, cartId,
           <a href={`/studio/${store.id}/edit`} target="_top">Back to the editor</a>
         </div>
       )}
-      <SectionList items={header} context={context} />
+      <SectionList items={header} context={shellContext} />
       <main className="ts-main">{children}</main>
-      <SectionList items={footer} context={context} />
+      <SectionList items={footer} context={shellContext} />
+      <ShopperAuthModal storeName={store.name} shopper={shopperUser} />
+      <SearchDropdown />
     </div>
   );
 }

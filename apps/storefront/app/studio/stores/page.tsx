@@ -62,6 +62,7 @@ export default async function StudioStoresPage() {
                   <td className="st-stores__actions">
                     <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
                     <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
+                    {s.stack.adapter === 'vtex' && <Link href={`/studio/${s.id}/edit?page=vtex`}>VTEX account</Link>}
                     <a href={`/api/stores/${s.id}/download`} download>Download code</a>
                     {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
                     <DeleteStoreButton storeId={s.id} storeName={s.name} />

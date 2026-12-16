@@ -19,7 +19,9 @@ export function matchRoute(slug: string[], site: SiteVersion, store: StoreConfig
 
   let match: RouteMatch | null = null;
   if (!first) match = byType('home') ? { page: byType('home') as Page } : null;
-  else if (first === 'c' && second && !rest.length) match = byType('plp') ? { page: byType('plp') as Page, categorySlug: second } : null;
+  else if (first === 'c' && !rest.length) {
+    match = byType('plp') ? { page: byType('plp') as Page, categorySlug: second && second !== 'all' ? second : undefined } : null;
+  }
   else if (first === 'p' && second && !rest.length) match = byType('pdp') ? { page: byType('pdp') as Page, productSlug: second } : null;
   else if (first === 'cart' && !second) match = byType('cart') ? { page: byType('cart') as Page } : null;
   else if (first === 'search' && !second) {

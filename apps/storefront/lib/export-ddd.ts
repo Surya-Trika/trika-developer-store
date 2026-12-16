@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { SiteVersion, StoreConfig } from '@trika/page-schema';
+import { fontStackFor, type SiteVersion, type StoreConfig } from '@trika/page-schema';
 
 /**
  * Generates a standalone Next.js App Router storefront structured with
@@ -193,8 +193,10 @@ export interface Category {
 
 export interface Product {
   id: string;
+  skuId?: string;
   slug: string;
   name: string;
+  brand?: string;
   description: string;
   price: Money;
   imageUrl?: string;
@@ -241,9 +243,8 @@ export class CatalogService {
     root.file(
       'src/domains/catalog/infrastructure/vtex-client.ts',
       `export function vtexBaseUrl(): string {
-  const account = process.env.VTEX_ACCOUNT ?? '';
+  const account = process.env.VTEX_ACCOUNT?.trim() || 'trika';
   const env = process.env.VTEX_ENVIRONMENT ?? 'vtexcommercestable';
-  if (!account) throw new Error('Set VTEX_ACCOUNT in .env.local');
   return \`https://\${account}.\${env}.com.br\`;
 }
 
@@ -275,29 +276,58 @@ interface VtexProduct {
   productId: string;
   linkText: string;
   productName: string;
+  brand?: string;
   description?: string;
-  items?: { images?: { imageUrl?: string }[]; sellers?: { commertialOffer?: { Price?: number } }[] }[];
+  items?: { itemId?: string; images?: { imageUrl?: string }[]; sellers?: { commertialOffer?: { Price?: number } }[] }[];
 }
 
 export class VtexCatalogAdapter implements CatalogRepository {
   async listCategories(): Promise<Category[]> {
     if (!USE_CATALOG_TREE) return [];
+    const sc = process.env.VTEX_SALES_CHANNEL ?? '1';
     const tree = await vtexFetch<{ id: number; name: string; url: string }[]>('/api/catalog_system/pub/category/tree/2');
-    return tree.map((c) => ({ id: String(c.id), name: c.name, slug: c.url.split('/').filter(Boolean).pop() ?? String(c.id) }));
+    const seen = new Set<string>();
+    const raw = tree
+      .map((c) => ({ id: String(c.id), name: c.name, slug: c.url.split('/').filter(Boolean).pop() ?? String(c.id) }))
+      .filter((c) => {
+        const key = c.slug.toLowerCase();
+        if (c.name.trim().length <= 1 || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 12);
+
+    const checks = await Promise.all(
+      raw.map(async (c) => {
+        try {
+          const res = await vtexFetch<{ products?: VtexProduct[] }>(
+            \`/api/io/_v/api/intelligent-search/product_search/category-1/\${encodeURIComponent(c.slug)}?page=1&count=1&locale=en-US&sc=\${sc}\`,
+          );
+          return (res.products?.length ?? 0) > 0 ? c : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return checks.filter((c): c is Category => Boolean(c)).slice(0, 6);
   }
 
   async listProducts(query?: { categorySlug?: string; search?: string; limit?: number }): Promise<Product[]> {
     const sc = process.env.VTEX_SALES_CHANNEL ?? '1';
     if (USE_INTELLIGENT_SEARCH) {
-      const qs = new URLSearchParams({ sc });
-      if (query?.search) qs.set('query', query.search);
-      if (query?.limit) qs.set('count', String(query.limit));
-      const facetPath = query?.categorySlug ? \`/category-1/\${encodeURIComponent(query.categorySlug)}\` : '';
-      const data = await vtexFetch<{ products?: VtexProduct[] }>(\`/api/io/intelligent-search/product_search\${facetPath}?\${qs}\`);
-      return (data.products ?? []).map(this.mapProduct);
+      try {
+        const qs = new URLSearchParams({ sc, page: '1', locale: 'en-US', count: String(query?.limit ?? 12) });
+        if (query?.search) qs.set('query', query.search);
+        const facetPath = query?.categorySlug ? \`/category-1/\${encodeURIComponent(query.categorySlug)}\` : '';
+        const data = await vtexFetch<{ products?: VtexProduct[] }>(\`/api/io/_v/api/intelligent-search/product_search\${facetPath}?\${qs}\`);
+        if ((data.products?.length ?? 0) > 0) return (data.products ?? []).map(this.mapProduct);
+      } catch {
+        // Fall through to Catalog System search.
+      }
     }
     const qs = new URLSearchParams({ sc, _from: '0', _to: String((query?.limit ?? 12) - 1) });
     if (query?.search) qs.set('ft', query.search);
+    if (query?.categorySlug && query.categorySlug !== 'all') qs.set('ft', query.categorySlug);
     const items = await vtexFetch<VtexProduct[]>(\`/api/catalog_system/pub/products/search?\${qs}\`);
     return items.map(this.mapProduct);
   }
@@ -311,8 +341,10 @@ export class VtexCatalogAdapter implements CatalogRepository {
     const sku = p.items?.[0];
     return {
       id: p.productId,
+      skuId: sku?.itemId ?? p.productId,
       slug: p.linkText,
       name: p.productName,
+      brand: p.brand,
       description: p.description ?? '',
       price: { amount: sku?.sellers?.[0]?.commertialOffer?.Price ?? 0, currency: 'USD' },
       imageUrl: sku?.images?.[0]?.imageUrl,
@@ -469,8 +501,10 @@ export const catalogService = new CatalogService(new PlatformCatalogAdapter());
   root.file(
     'src/domains/cart/domain/entities.ts',
     `export interface CartLine {
+  id: string;
   productId: string;
   name: string;
+  imageUrl?: string;
   quantity: number;
   unitPrice: number;
 }
@@ -488,7 +522,9 @@ export interface Cart {
     `import type { Cart } from './entities';
 
 export interface CartRepository {
-  getCart(cartId: string): Promise<Cart>;
+  getCart(cartId?: string): Promise<Cart>;
+  addItem(cartId: string | undefined, productId: string, quantity: number): Promise<Cart>;
+  updateItem(cartId: string, lineId: string, quantity: number): Promise<Cart>;
 }
 `,
   );
@@ -500,8 +536,16 @@ export interface CartRepository {
 export class CartService {
   constructor(private readonly repo: CartRepository) {}
 
-  getCart(cartId: string) {
+  getCart(cartId?: string) {
     return this.repo.getCart(cartId);
+  }
+
+  addItem(cartId: string | undefined, productId: string, quantity: number) {
+    return this.repo.addItem(cartId, productId, quantity);
+  }
+
+  updateItem(cartId: string, lineId: string, quantity: number) {
+    return this.repo.updateItem(cartId, lineId, quantity);
   }
 }
 `,
@@ -517,25 +561,54 @@ import { vtexFetch } from '@/domains/catalog/infrastructure/vtex-client';
 
 interface VtexOrderForm {
   orderFormId: string;
-  items?: { id: string; name: string; quantity: number; price: number }[];
+  items?: { id: string; name: string; imageUrl?: string; quantity: number; sellingPrice?: number; price: number }[];
+}
+
+function mapVtexCart(form: VtexOrderForm): Cart {
+  return {
+    id: form.orderFormId,
+    currency: process.env.VTEX_CURRENCY ?? 'USD',
+    lines: (form.items ?? []).map((i, index) => ({
+      id: String(index),
+      productId: i.id,
+      name: i.name,
+      imageUrl: i.imageUrl,
+      quantity: i.quantity,
+      unitPrice: (i.sellingPrice ?? i.price) / 100,
+    })),
+  };
 }
 
 export class VtexCartAdapter implements CartRepository {
-  async getCart(cartId: string): Promise<Cart> {
+  async getCart(cartId?: string): Promise<Cart> {
     const path = cartId && cartId !== 'default'
       ? \`/api/checkout/pub/orderForm/\${encodeURIComponent(cartId)}\`
       : '/api/checkout/pub/orderForm';
-    const form = await vtexFetch<VtexOrderForm>(path);
-    return {
-      id: form.orderFormId,
-      currency: 'USD',
-      lines: (form.items ?? []).map((i) => ({
-        productId: i.id,
-        name: i.name,
-        quantity: i.quantity,
-        unitPrice: i.price / 100,
-      })),
-    };
+    return mapVtexCart(await vtexFetch<VtexOrderForm>(path));
+  }
+
+  async addItem(cartId: string | undefined, productId: string, quantity: number): Promise<Cart> {
+    const current = await this.getCart(cartId);
+    const sc = process.env.VTEX_SALES_CHANNEL ?? '1';
+    const form = await vtexFetch<VtexOrderForm>(
+      \`/api/checkout/pub/orderForm/\${encodeURIComponent(current.id)}/items\`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ orderItems: [{ id: productId, quantity, seller: '1' }], salesChannel: sc }),
+      },
+    );
+    return mapVtexCart(form);
+  }
+
+  async updateItem(cartId: string, lineId: string, quantity: number): Promise<Cart> {
+    const form = await vtexFetch<VtexOrderForm>(
+      \`/api/checkout/pub/orderForm/\${encodeURIComponent(cartId)}/items/update\`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ orderItems: [{ index: Number(lineId), quantity }] }),
+      },
+    );
+    return mapVtexCart(form);
   }
 }
 
@@ -554,18 +627,27 @@ import { kiboConfig } from '@/domains/catalog/infrastructure/kibo-client';
 export class KiboCartAdapter implements CartRepository {
   private readonly api = new CartApi(kiboConfig());
 
-  async getCart(_cartId: string): Promise<Cart> {
+  async getCart(_cartId?: string): Promise<Cart> {
     const cart = await this.api.getOrCreateCart();
     return {
       id: cart.id ?? 'default',
       currency: cart.currencyCode ?? 'USD',
-      lines: (cart.items ?? []).map((i) => ({
+      lines: (cart.items ?? []).map((i, idx) => ({
+        id: i.id ?? String(idx),
         productId: i.product?.productCode ?? '',
         name: i.product?.name ?? '',
         quantity: i.quantity ?? 1,
         unitPrice: i.unitPrice?.listAmount ?? 0,
       })),
     };
+  }
+
+  async addItem(cartId: string | undefined, _productId: string, _quantity: number): Promise<Cart> {
+    return this.getCart(cartId);
+  }
+
+  async updateItem(cartId: string, _lineId: string, _quantity: number): Promise<Cart> {
+    return this.getCart(cartId);
   }
 }
 
@@ -580,8 +662,33 @@ import type { CartRepository } from '../domain/repository';
 import { CartService } from '../application/cart.service';
 
 export class PlatformCartAdapter implements CartRepository {
-  async getCart(cartId: string): Promise<Cart> {
-    return { id: cartId, lines: [], currency: 'USD' };
+  private static store = new Map<string, Cart>();
+
+  async getCart(cartId?: string): Promise<Cart> {
+    const id = cartId || 'mock-cart';
+    const existing = PlatformCartAdapter.store.get(id);
+    if (existing) return existing;
+    const fresh: Cart = { id, lines: [], currency: 'USD' };
+    PlatformCartAdapter.store.set(id, fresh);
+    return fresh;
+  }
+
+  async addItem(cartId: string | undefined, productId: string, quantity: number): Promise<Cart> {
+    const cart = await this.getCart(cartId);
+    const existing = cart.lines.find((l) => l.productId === productId);
+    if (existing) existing.quantity += quantity;
+    else cart.lines.push({ id: String(cart.lines.length), productId, name: \`Product \${productId}\`, quantity, unitPrice: 49.99 });
+    return cart;
+  }
+
+  async updateItem(cartId: string, lineId: string, quantity: number): Promise<Cart> {
+    const cart = await this.getCart(cartId);
+    const idx = cart.lines.findIndex((l) => l.id === lineId);
+    if (idx >= 0) {
+      if (quantity <= 0) cart.lines.splice(idx, 1);
+      else cart.lines[idx]!.quantity = quantity;
+    }
+    return cart;
   }
 }
 
@@ -810,6 +917,27 @@ export const pageService = {
 import type { SectionConfig } from '@/domains/cms/domain/page.types';
 import { catalogService } from '@/domains/catalog/infrastructure/adapter';
 
+function sanitizeHtml(raw: string): string {
+  return raw
+    .replace(/<\\s*(script|style|iframe|object|embed|svg|form)\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>/gi, '')
+    .replace(/<\\s*(script|style|iframe|object|embed|svg|form)\\b[^>]*\\/?>/gi, '')
+    .replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '')
+    .replace(/\\s(href|src)\\s*=\\s*(['"])\\s*javascript:[\\s\\S]*?\\2/gi, ' $1="#"');
+}
+
+function RichContent({ text, className }: { text: string; className?: string }) {
+  if (/<[a-z][\\s\\S]*>/i.test(text)) {
+    return <div className={className} dangerouslySetInnerHTML={{ __html: sanitizeHtml(text) }} />;
+  }
+  return (
+    <div className={className}>
+      {text.split('\\n\\n').map((para, i) => (
+        <p key={i}>{para}</p>
+      ))}
+    </div>
+  );
+}
+
 export async function SectionRenderer({ section }: { section: SectionConfig }) {
   const p = section.props as Record<string, unknown>;
 
@@ -818,7 +946,7 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
   }
 
   if (section.component === 'site-header') {
-    const categories = await catalogService.listCategories();
+    const categories = (await catalogService.listCategories()).slice(0, 6);
     return (
       <header className="ts-header">
         <Link href="/" className="ts-logo">
@@ -827,38 +955,45 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
         </Link>
         <nav className="ts-nav">
           {categories.map((c) => (
-            <Link key={c.slug} href={\`/c/\${c.slug}\`}>{c.name}</Link>
+            <Link key={\`\${c.id}-\${c.slug}\`} href={\`/c/\${c.slug}\`}>{c.name}</Link>
           ))}
-          <Link href="/cart">Cart</Link>
         </nav>
+        <div className="ts-header__tools">
+          <form action="/search" className="ts-search">
+            <input name="q" type="search" placeholder="Search" aria-label="Search products" />
+          </form>
+          <Link href="/cart" className="ts-header__cart">Cart</Link>
+        </div>
       </header>
     );
   }
 
   if (section.component === 'hero') {
+    const tone = String(p.tone ?? 'primary');
+    const align = String(p.align ?? 'left');
     return (
-      <section className="ts-hero">
-        {typeof p.eyebrow === 'string' && <p className="ts-eyebrow">{p.eyebrow}</p>}
-        <h1>{String(p.heading ?? '')}</h1>
-        {typeof p.subheading === 'string' && <p className="ts-sub">{p.subheading}</p>}
-        {typeof p.ctaLabel === 'string' && (
-          <Link href={String(p.ctaHref ?? '/c/featured')} className="ts-btn">{p.ctaLabel}</Link>
-        )}
+      <section className={\`ts-hero ts-hero--\${tone} ts-hero--\${align}\`}>
+        <div className="ts-hero__inner">
+          {typeof p.eyebrow === 'string' && <p className="ts-eyebrow">{p.eyebrow}</p>}
+          <h1>{String(p.heading ?? '')}</h1>
+          {typeof p.subheading === 'string' && <p className="ts-sub">{p.subheading}</p>}
+          {typeof p.ctaLabel === 'string' && (
+            <Link href={String(p.ctaHref ?? '/c/all')} className="ts-btn">{p.ctaLabel}</Link>
+          )}
+        </div>
       </section>
     );
   }
 
-  if (section.component === 'product-grid' || section.component === 'product-listing') {
-    const products = await catalogService.listProducts();
+  if (section.component === 'category-tiles') {
+    const categories = (await catalogService.listCategories()).slice(0, 6);
     return (
       <section className="ts-block">
-        {typeof p.heading === 'string' && <h2>{p.heading}</h2>}
-        <div className="ts-grid">
-          {products.map((item) => (
-            <Link key={item.id} href={\`/p/\${item.slug}\`} className="ts-card">
-              <strong>{item.name}</strong>
-              <p>{item.description}</p>
-              <span>\${item.price.amount} {item.price.currency}</span>
+        {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+        <div className="ts-tiles">
+          {categories.map((c) => (
+            <Link key={\`\${c.id}-\${c.slug}\`} href={\`/c/\${c.slug}\`} className="ts-tile ts-glass">
+              {c.name}
             </Link>
           ))}
         </div>
@@ -866,11 +1001,148 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
     );
   }
 
-  if (section.component === 'promo-banner' || section.component === 'rich-text') {
+  if (section.component === 'product-grid' || section.component === 'product-listing') {
+    const limit = typeof section.data?.limit === 'number' ? section.data.limit : 8;
+    const products = await catalogService.listProducts({ limit });
+    const isSlider = p.layout === 'slider';
     return (
       <section className="ts-block">
-        {typeof p.heading === 'string' && <h2>{p.heading}</h2>}
-        {typeof p.body === 'string' && <p>{p.body}</p>}
+        <div className="ts-head">
+          {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+          {typeof p.ctaLabel === 'string' && typeof p.ctaHref === 'string' && (
+            <Link href={p.ctaHref} className="ts-link">{p.ctaLabel}</Link>
+          )}
+        </div>
+        <div className={isSlider ? 'ts-slider' : 'ts-grid'}>
+          {products.map((item) => (
+            <Link key={item.id} href={\`/p/\${item.slug}\`} className="ts-card">
+              <div className="ts-card__media">
+                {item.imageUrl ? <img src={item.imageUrl} alt={item.name} loading="lazy" /> : <div className="ts-card__placeholder" />}
+              </div>
+              <div className="ts-card__body">
+                <strong className="ts-card__name">{item.name}</strong>
+                <span className="ts-price">\${item.price.amount.toFixed(2)} {item.price.currency}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'bento-grid') {
+    const items = Array.isArray(p.items) ? (p.items as { title: string; description: string; badge?: string }[]) : [];
+    return (
+      <section className="ts-block">
+        {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+        <div className="ts-bento">
+          {items.map((item, i) => (
+            <div key={item.title + i} className={\`ts-bento__tile ts-glass \${i === 0 ? 'ts-bento__tile--lead' : ''}\`}>
+              {item.badge && <span className="ts-pill">{item.badge}</span>}
+              <h3>{item.title}</h3>
+              <p>{item.description}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'stats-band') {
+    const items = Array.isArray(p.items) ? (p.items as { value: string; label: string; note?: string }[]) : [];
+    return (
+      <section className="ts-block">
+        <div className="ts-stats">
+          {items.map((s, i) => (
+            <div key={s.label + i} className="ts-stat ts-glass">
+              <strong className="ts-stat__val">{s.value}</strong>
+              <span className="ts-stat__label">{s.label}</span>
+              {s.note && <small className="ts-muted">{s.note}</small>}
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'feature-strip') {
+    const items = Array.isArray(p.items) ? (p.items as { title: string; description: string; badge?: string }[]) : [];
+    return (
+      <section className="ts-block">
+        {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+        <div className="ts-features">
+          {items.map((f, i) => (
+            <div key={f.title + i} className="ts-feature ts-glass">
+              {f.badge && <span className="ts-pill">{f.badge}</span>}
+              <h3>{f.title}</h3>
+              <p>{f.description}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'testimonials') {
+    const items = Array.isArray(p.items) ? (p.items as { quote: string; author: string; role?: string; rating?: number }[]) : [];
+    return (
+      <section className="ts-block">
+        {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+        <div className="ts-reviews">
+          {items.map((r, i) => (
+            <blockquote key={r.author + i} className="ts-review ts-glass">
+              <div className="ts-review__stars">{'★'.repeat(r.rating ?? 5)}</div>
+              <p className="ts-review__quote">“{r.quote}”</p>
+              <footer className="ts-muted"><strong>{r.author}</strong>{r.role ? \` · \${r.role}\` : ''}</footer>
+            </blockquote>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'media-spotlight') {
+    return (
+      <section className="ts-block">
+        <div className="ts-spotlight ts-glass">
+          <div>
+            {typeof p.eyebrow === 'string' && <p className="ts-eyebrow">{p.eyebrow}</p>}
+            <h2 className="ts-heading">{String(p.heading ?? '')}</h2>
+            {typeof p.body === 'string' && <p className="ts-muted">{p.body}</p>}
+            {typeof p.ctaLabel === 'string' && typeof p.ctaHref === 'string' && (
+              <Link href={p.ctaHref} className="ts-btn">{p.ctaLabel}</Link>
+            )}
+          </div>
+          <div className="ts-spotlight__placeholder">Visual Spotlight</div>
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'newsletter-box') {
+    return (
+      <section className="ts-block">
+        <div className="ts-newsletter ts-glass">
+          <div>
+            {typeof p.eyebrow === 'string' && <p className="ts-eyebrow">{p.eyebrow}</p>}
+            <h2 className="ts-heading">{String(p.heading ?? '')}</h2>
+            {typeof p.subheading === 'string' && <p className="ts-muted">{p.subheading}</p>}
+          </div>
+          <form className="ts-newsletter__form" action="#subscribed">
+            <input type="email" required placeholder={String(p.placeholder ?? 'you@example.com')} />
+            <button type="submit" className="ts-btn">{String(p.buttonLabel ?? 'Subscribe')}</button>
+          </form>
+        </div>
+      </section>
+    );
+  }
+
+  if (section.component === 'promo-banner' || section.component === 'rich-text') {
+    const body = typeof p.body === 'string' ? p.body : typeof p.text === 'string' ? p.text : '';
+    return (
+      <section className="ts-block ts-glass ts-promo">
+        {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
+        {body && <RichContent text={body} />}
       </section>
     );
   }
@@ -897,22 +1169,127 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
   --ts-bg: ${site.theme.background};
   --ts-text: ${site.theme.text};
   --ts-radius: ${site.theme.radius}px;
+  --ts-font: ${fontStackFor(site.theme.font)};
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ts-bg); color: var(--ts-text); font-family: ${site.theme.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif'}; }
+body { margin: 0; background: var(--ts-bg); color: var(--ts-text); font-family: var(--ts-font); line-height: 1.5; }
 a { color: inherit; text-decoration: none; }
+img { display: block; max-width: 100%; }
+.ts-muted { opacity: 0.7; font-size: 0.9rem; }
+.ts-link { text-decoration: underline; font-weight: 600; }
 .ts-announce { background: var(--ts-primary); color: var(--ts-bg); text-align: center; padding: 8px 16px; font-size: 0.85rem; }
-.ts-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 32px; border-bottom: 1px solid rgba(0,0,0,0.08); }
-.ts-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.06em; }
-.ts-nav { display: flex; gap: 20px; font-size: 0.95rem; }
-.ts-hero { padding: 64px 32px; max-width: 1120px; margin: 24px auto; background: rgba(0,0,0,0.03); border-radius: var(--ts-radius); }
-.ts-hero h1 { font-size: 2.6rem; margin: 8px 0 12px; }
-.ts-eyebrow { text-transform: uppercase; font-size: 0.78rem; letter-spacing: 0.1em; opacity: 0.7; }
-.ts-btn { display: inline-block; margin-top: 16px; padding: 12px 24px; background: var(--ts-primary); color: var(--ts-bg); border-radius: var(--ts-radius); font-weight: 600; }
-.ts-block { max-width: 1120px; margin: 40px auto; padding: 0 32px; }
-.ts-grid { display: grid; grid-template-columns: repeat(${store.layout.columns}, minmax(0, 1fr)); gap: 20px; }
-.ts-card { display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid rgba(0,0,0,0.1); border-radius: var(--ts-radius); }
-.ts-footer { margin-top: 64px; padding: 32px; border-top: 1px solid rgba(0,0,0,0.08); text-align: center; font-size: 0.9rem; opacity: 0.8; }
+.ts-header {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; justify-content: space-between; align-items: center; gap: 24px;
+  max-width: 1240px; margin: 0 auto; padding: 16px 24px;
+  backdrop-filter: blur(16px); background: color-mix(in srgb, var(--ts-bg) 82%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+}
+.ts-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.08em; font-size: 1.2rem; }
+.ts-nav { display: flex; gap: 20px; font-size: 0.95rem; flex: 1; }
+.ts-nav a:hover { color: var(--ts-accent); }
+.ts-header__tools { display: flex; align-items: center; gap: 14px; }
+.ts-search input {
+  padding: 8px 12px; border-radius: var(--ts-radius); font: inherit; width: 170px;
+  border: 1px solid color-mix(in srgb, var(--ts-text) 22%, transparent); background: transparent; color: inherit;
+}
+.ts-header__cart { font-weight: 600; }
+.ts-hero {
+  max-width: 1192px; margin: 24px auto 8px; padding: clamp(44px, 7vw, 84px) clamp(24px, 5vw, 56px);
+  border-radius: var(--ts-radius); border: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+  box-shadow: 0 20px 50px color-mix(in srgb, var(--ts-text) 10%, transparent);
+}
+.ts-hero--primary { background: var(--ts-primary); color: var(--ts-bg); }
+.ts-hero--accent { background: var(--ts-accent); color: #fff; }
+.ts-hero--light { background: color-mix(in srgb, var(--ts-accent) 16%, var(--ts-bg)); }
+.ts-hero--center { text-align: center; }
+.ts-hero--center .ts-hero__inner { margin: 0 auto; }
+.ts-hero__inner { max-width: 640px; }
+.ts-hero h1 { font-size: clamp(2.1rem, 4.5vw, 3.4rem); line-height: 1.08; margin: 8px 0 14px; }
+.ts-eyebrow { text-transform: uppercase; font-size: 0.78rem; letter-spacing: 0.16em; opacity: 0.78; margin: 0; }
+.ts-sub { font-size: 1.08rem; opacity: 0.85; margin: 0 0 24px; }
+.ts-btn {
+  display: inline-block; padding: 12px 24px; border: 0; cursor: pointer;
+  background: var(--ts-primary); color: var(--ts-bg); border-radius: var(--ts-radius); font-weight: 600;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.ts-hero--primary .ts-btn { background: var(--ts-accent); color: #fff; }
+.ts-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 24px color-mix(in srgb, var(--ts-primary) 26%, transparent); }
+.ts-block { max-width: 1240px; margin: 48px auto; padding: 0 24px; }
+.ts-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.ts-heading { font-size: 1.6rem; margin: 0 0 16px; }
+.ts-glass {
+  backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--ts-bg) 76%, color-mix(in srgb, var(--ts-primary) 6%, transparent));
+  border: 1px solid color-mix(in srgb, var(--ts-text) 12%, transparent);
+  border-radius: var(--ts-radius);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--ts-text) 7%, transparent);
+}
+.ts-pill {
+  display: inline-block; align-self: flex-start; padding: 3px 10px; border-radius: 99px;
+  font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  background: color-mix(in srgb, var(--ts-accent) 16%, transparent); color: var(--ts-accent); margin-bottom: 8px;
+}
+.ts-grid { display: grid; grid-template-columns: repeat(${store.layout.columns}, minmax(0, 1fr)); gap: 22px; }
+.ts-slider {
+  display: grid; grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (${store.layout.columns} - 1) * 20px) / ${store.layout.columns});
+  gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px;
+}
+.ts-slider > * { scroll-snap-align: start; min-width: 0; }
+.ts-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 10px;
+  border-radius: calc(var(--ts-radius) + 4px); border: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.ts-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px color-mix(in srgb, var(--ts-text) 12%, transparent); }
+.ts-card__media { aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--ts-radius); background: #eee; }
+.ts-card__media img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
+.ts-card:hover .ts-card__media img { transform: scale(1.04); }
+.ts-card__body { display: flex; flex-direction: column; gap: 4px; }
+.ts-card__name { font-weight: 600; }
+.ts-price { font-weight: 600; opacity: 0.88; }
+.ts-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.ts-tile { display: flex; align-items: flex-end; height: 130px; padding: 18px; font-size: 1.15rem; font-weight: 600; }
+.ts-bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ts-bento__tile { padding: 24px; display: flex; flex-direction: column; gap: 6px; }
+.ts-bento__tile--lead { grid-column: span 2; }
+.ts-stats, .ts-features { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ts-stat, .ts-feature { padding: 20px; display: flex; flex-direction: column; gap: 6px; }
+.ts-stat__val { font-size: 2rem; color: var(--ts-primary); }
+.ts-reviews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ts-review { margin: 0; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.ts-review__stars { color: var(--ts-accent); }
+.ts-spotlight { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 24px; padding: 32px; align-items: center; }
+.ts-spotlight__placeholder { height: 220px; border-radius: var(--ts-radius); display: grid; place-items: center; font-weight: 700; opacity: 0.7; background: color-mix(in srgb, var(--ts-accent) 16%, transparent); }
+.ts-newsletter { padding: 32px; display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+.ts-newsletter__form { display: flex; gap: 10px; }
+.ts-newsletter__form input { padding: 11px 14px; border-radius: var(--ts-radius); border: 1px solid color-mix(in srgb, var(--ts-text) 22%, transparent); background: transparent; color: inherit; font: inherit; }
+.ts-promo { padding: 28px; }
+.ts-layout--sidebar { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 36px; align-items: start; }
+.ts-facets h2 { font-size: 1.1rem; margin: 0 0 14px; }
+.ts-facet { margin-bottom: 18px; display: flex; flex-direction: column; gap: 4px; }
+.ts-facet h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.7; margin: 0 0 6px; }
+.ts-facet a { font-size: 0.9rem; padding: 3px 0; }
+.ts-facet a.is-active { font-weight: 700; color: var(--ts-accent); }
+.ts-sort { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.ts-sort a { padding: 6px 12px; font-size: 0.84rem; border-radius: var(--ts-radius); border: 1px solid color-mix(in srgb, var(--ts-text) 18%, transparent); }
+.ts-sort a.is-active { background: var(--ts-primary); color: var(--ts-bg); border-color: var(--ts-primary); }
+.ts-pdp { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 44px; align-items: start; }
+.ts-pdp__media img { width: 100%; border-radius: var(--ts-radius); }
+.ts-pdp__name { font-size: 2.1rem; margin: 6px 0 10px; line-height: 1.15; }
+.ts-price--large { font-size: 1.35rem; }
+.ts-pdp__buy { display: flex; align-items: flex-end; gap: 14px; margin: 24px 0; }
+.ts-pdp__buy label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
+.ts-pdp__buy input, .ts-cart__qty input { width: 72px; padding: 10px; font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, var(--ts-text) 24%, transparent); border-radius: var(--ts-radius); }
+.ts-pdp__desc { opacity: 0.88; line-height: 1.65; }
+.ts-cart__lines { list-style: none; padding: 0; margin: 20px 0; }
+.ts-cart__line { display: grid; grid-template-columns: 72px 1fr auto auto; gap: 18px; align-items: center; padding: 14px 0; border-bottom: 1px solid color-mix(in srgb, var(--ts-text) 12%, transparent); }
+.ts-cart__line img { width: 72px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--ts-radius); }
+.ts-cart__qty { display: flex; gap: 8px; align-items: center; }
+.ts-footer { max-width: 1240px; margin: 48px auto 0; padding: 32px 24px; border-top: 1px solid color-mix(in srgb, var(--ts-text) 10%, transparent); text-align: center; font-size: 0.9rem; opacity: 0.8; }
+@media (max-width: 900px) { .ts-grid, .ts-bento, .ts-stats, .ts-features, .ts-reviews, .ts-spotlight { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ts-bento__tile--lead { grid-column: span 2; } }
+@media (max-width: 560px) { .ts-grid, .ts-bento, .ts-stats, .ts-features, .ts-reviews, .ts-spotlight { grid-template-columns: 1fr; } .ts-bento__tile--lead { grid-column: span 1; } }
 `,
   );
 
@@ -963,26 +1340,162 @@ export default async function HomePage() {
   );
 
   root.file(
+    'src/app/api/cart/route.ts',
+    `import { cookies } from 'next/headers';
+import { NextResponse, type NextRequest } from 'next/server';
+import { cartService } from '@/domains/cart/infrastructure/cart.adapter';
+
+export async function POST(request: NextRequest) {
+  const form = await request.formData();
+  const action = String(form.get('action') ?? 'add');
+  const productId = String(form.get('productId') ?? '');
+  const lineId = String(form.get('lineId') ?? '0');
+  const quantity = Math.max(0, Number(form.get('quantity') ?? 1) || 1);
+
+  const cookieStore = await cookies();
+  const cartId = cookieStore.get('trika_cart_id')?.value;
+
+  const cart =
+    action === 'update' && cartId
+      ? await cartService.updateItem(cartId, lineId, quantity)
+      : action === 'remove' && cartId
+        ? await cartService.updateItem(cartId, lineId, 0)
+        : await cartService.addItem(cartId, productId, quantity);
+
+  const res = NextResponse.redirect(new URL('/cart', request.url), 303);
+  res.cookies.set('trika_cart_id', cart.id, { path: '/', httpOnly: true, sameSite: 'lax' });
+  return res;
+}
+`,
+  );
+
+  root.file(
+    'src/app/c/page.tsx',
+    `import CategoryPage from './[slug]/page';
+
+export const dynamic = 'force-dynamic';
+
+export default function AllCategoriesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  return CategoryPage({ params: Promise.resolve({ slug: 'all' }), searchParams });
+}
+`,
+  );
+
+  root.file(
     'src/app/c/[slug]/page.tsx',
     `import Link from 'next/link';
 import { catalogService } from '@/domains/catalog/infrastructure/adapter';
 
-export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  const products = await catalogService.listProducts({ categorySlug: slug });
+export const dynamic = 'force-dynamic';
+
+export default async function CategoryPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  const [{ slug }, q] = await Promise.all([params, searchParams]);
+  const allProducts = await catalogService.listProducts({
+    categorySlug: slug === 'all' ? undefined : slug,
+    limit: 24,
+  });
+
+  const brands = [...new Set(allProducts.map((p) => p.brand).filter((b): b is string => Boolean(b)))];
+  const activeBrand = q.brand;
+  const activePrice = q.price;
+  const activeSort = q.sort ?? 'relevance';
+
+  let products = allProducts.filter((p) => {
+    if (activeBrand && p.brand !== activeBrand) return false;
+    if (activePrice) {
+      const [minS, maxS] = activePrice.split(':');
+      const min = Number(minS) || 0;
+      const max = maxS ? Number(maxS) : Number.POSITIVE_INFINITY;
+      if (p.price.amount < min || p.price.amount > max) return false;
+    }
+    return true;
+  });
+
+  if (activeSort === 'price-asc') products = [...products].sort((a, b) => a.price.amount - b.price.amount);
+  else if (activeSort === 'price-desc') products = [...products].sort((a, b) => b.price.amount - a.price.amount);
+  else if (activeSort === 'name-asc') products = [...products].sort((a, b) => a.name.localeCompare(b.name));
+
+  const filterHref = (key: string, val?: string) => {
+    const sp = new URLSearchParams();
+    if (q.brand) sp.set('brand', q.brand);
+    if (q.price) sp.set('price', q.price);
+    if (q.sort) sp.set('sort', q.sort);
+    if (val) sp.set(key, val);
+    else sp.delete(key);
+    const s = sp.toString();
+    return s ? \`/c/\${slug}?\${s}\` : \`/c/\${slug}\`;
+  };
+
   return (
-    <section className="ts-block">
-      <h1 style={{ textTransform: 'capitalize' }}>{slug}</h1>
-      <div className="ts-grid">
-        {products.map((p) => (
-          <Link key={p.id} href={\`/p/\${p.slug}\`} className="ts-card">
-            <strong>{p.name}</strong>
-            <p>{p.description}</p>
-            <span>\${p.price.amount} {p.price.currency}</span>
-          </Link>
-        ))}
-      </div>
-    </section>
+    <div className="ts-block ts-layout--sidebar">
+      <aside className="ts-facets">
+        <h2>Filter</h2>
+        {brands.length > 0 && (
+          <div className="ts-facet">
+            <h3>Brand</h3>
+            {brands.map((b) => (
+              <Link key={b} href={filterHref('brand', activeBrand === b ? undefined : b)} className={activeBrand === b ? 'is-active' : ''}>
+                {b} ({allProducts.filter((p) => p.brand === b).length})
+              </Link>
+            ))}
+          </div>
+        )}
+        <div className="ts-facet">
+          <h3>Price</h3>
+          {[
+            { v: '0:10', l: 'Under $10' },
+            { v: '10:25', l: '$10 – $25' },
+            { v: '25:50', l: '$25 – $50' },
+            { v: '50:100000', l: '$50+' },
+          ].map((b) => (
+            <Link key={b.v} href={filterHref('price', activePrice === b.v ? undefined : b.v)} className={activePrice === b.v ? 'is-active' : ''}>
+              {b.l}
+            </Link>
+          ))}
+        </div>
+      </aside>
+
+      <section>
+        <div className="ts-head">
+          <h1 className="ts-heading" style={{ textTransform: 'capitalize' }}>{slug === 'all' ? 'All products' : slug}</h1>
+          <span className="ts-muted">{products.length} products</span>
+        </div>
+        <div className="ts-sort">
+          {[
+            ['relevance', 'Relevance'],
+            ['price-asc', 'Price: low to high'],
+            ['price-desc', 'Price: high to low'],
+            ['name-asc', 'Name'],
+          ].map(([v, l]) => (
+            <Link key={v} href={filterHref('sort', v)} className={activeSort === v ? 'is-active' : ''}>{l}</Link>
+          ))}
+        </div>
+        <div className="ts-grid">
+          {products.map((p) => (
+            <Link key={p.id} href={\`/p/\${p.slug}\`} className="ts-card">
+              <div className="ts-card__media">
+                {p.imageUrl ? <img src={p.imageUrl} alt={p.name} loading="lazy" /> : <div className="ts-card__placeholder" />}
+              </div>
+              <div className="ts-card__body">
+                {p.brand && <span className="ts-muted">{p.brand}</span>}
+                <strong className="ts-card__name">{p.name}</strong>
+                <span className="ts-price">\${p.price.amount.toFixed(2)} {p.price.currency}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }
 `,
@@ -993,15 +1506,45 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
     `import { notFound } from 'next/navigation';
 import { catalogService } from '@/domains/catalog/infrastructure/adapter';
 
+export const dynamic = 'force-dynamic';
+
+function sanitizeHtml(raw: string): string {
+  return raw
+    .replace(/<\\s*(script|style|iframe|object|embed|svg|form)\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>/gi, '')
+    .replace(/<\\s*(script|style|iframe|object|embed|svg|form)\\b[^>]*\\/?>/gi, '')
+    .replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '');
+}
+
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = await catalogService.getProduct(slug);
   if (!product) notFound();
+  const hasHtml = /<[a-z][\\s\\S]*>/i.test(product.description);
   return (
-    <section className="ts-block">
-      <h1>{product.name}</h1>
-      <p>{product.description}</p>
-      <p><strong>\${product.price.amount} {product.price.currency}</strong></p>
+    <section className="ts-block ts-pdp">
+      <div className="ts-pdp__media">
+        {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : <div className="ts-card__placeholder" />}
+      </div>
+      <div className="ts-pdp__info">
+        {product.brand && <p className="ts-eyebrow">{product.brand}</p>}
+        <h1 className="ts-pdp__name">{product.name}</h1>
+        <p className="ts-price ts-price--large">\${product.price.amount.toFixed(2)} {product.price.currency}</p>
+        <form action="/api/cart" method="post" className="ts-pdp__buy">
+          <input type="hidden" name="action" value="add" />
+          <input type="hidden" name="productId" value={product.skuId ?? product.id} />
+          <label>
+            Quantity
+            <input type="number" name="quantity" defaultValue={1} min={1} max={20} />
+          </label>
+          <button type="submit" className="ts-btn">Add to cart</button>
+        </form>
+        {product.description &&
+          (hasHtml ? (
+            <div className="ts-pdp__desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(product.description) }} />
+          ) : (
+            <p className="ts-pdp__desc">{product.description}</p>
+          ))}
+      </div>
     </section>
   );
 }
@@ -1010,15 +1553,49 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   root.file(
     'src/app/cart/page.tsx',
-    `import Link from 'next/link';
+    `import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { cartService } from '@/domains/cart/infrastructure/cart.adapter';
 
+export const dynamic = 'force-dynamic';
+
 export default async function CartPage() {
-  const cart = await cartService.getCart('default');
+  const cartId = (await cookies()).get('trika_cart_id')?.value;
+  const cart = await cartService.getCart(cartId);
+  const subtotal = cart.lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
+
   return (
     <section className="ts-block">
-      <h1>Your Cart</h1>
-      {cart.lines.length === 0 ? <p>Your cart is empty.</p> : null}
+      <h1 className="ts-heading">Your Cart</h1>
+      {cart.lines.length === 0 ? (
+        <p className="ts-muted">Your cart is empty.</p>
+      ) : (
+        <>
+          <ul className="ts-cart__lines">
+            {cart.lines.map((line) => (
+              <li key={line.id} className="ts-cart__line">
+                {line.imageUrl ? <img src={line.imageUrl} alt={line.name} /> : <div className="ts-card__placeholder" />}
+                <div>
+                  <strong>{line.name}</strong>
+                  <p className="ts-muted">\${line.unitPrice.toFixed(2)} {cart.currency}</p>
+                </div>
+                <form action="/api/cart" method="post" className="ts-cart__qty">
+                  <input type="hidden" name="action" value="update" />
+                  <input type="hidden" name="lineId" value={line.id} />
+                  <input type="number" name="quantity" defaultValue={line.quantity} min={0} max={20} />
+                  <button type="submit" className="ts-btn">Update</button>
+                </form>
+                <form action="/api/cart" method="post">
+                  <input type="hidden" name="action" value="remove" />
+                  <input type="hidden" name="lineId" value={line.id} />
+                  <button type="submit" className="ts-link">Remove</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <p className="ts-price ts-price--large">Subtotal: \${subtotal.toFixed(2)} {cart.currency}</p>
+        </>
+      )}
       <Link href="/checkout" className="ts-btn">Proceed to checkout</Link>
     </section>
   );

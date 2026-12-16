@@ -5,6 +5,27 @@ import { ProductCard } from './product-card';
 
 const Link = z.object({ label: z.string().min(1), href: z.string().min(1) });
 
+function sanitizeHtml(raw: string): string {
+  return raw
+    .replace(/<\s*(script|style|iframe|object|embed|svg|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|style|iframe|object|embed|svg|form)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(href|src)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, ' $1="#"');
+}
+
+function RichContent({ text, className }: { text: string; className?: string }) {
+  if (/<[a-z][\s\S]*>/i.test(text)) {
+    return <div className={className} dangerouslySetInnerHTML={{ __html: sanitizeHtml(text) }} />;
+  }
+  return (
+    <div className={className}>
+      {text.split('\n\n').map((para, i) => (
+        <p key={i}>{para}</p>
+      ))}
+    </div>
+  );
+}
+
 export const announcementBar = defineComponent({
   label: 'Announcement bar',
   description: 'A thin bar of text above the header.',
@@ -15,7 +36,7 @@ export const announcementBar = defineComponent({
 
 export const siteHeader = defineComponent({
   label: 'Site header',
-  description: 'Logo, navigation, search and cart link. Uses store categories when no links are set.',
+  description: 'Logo, navigation, live search dropdown and cart link. Uses store categories when no links are set.',
   props: z.object({
     logo: z.string().min(1),
     logoUrl: z.string().optional(),
@@ -62,6 +83,13 @@ export const siteHeader = defineComponent({
               <input name="q" type="search" placeholder="Search" aria-label="Search products" />
             </form>
           )}
+          <a
+            href="/account"
+            className="ts-header__account"
+            {...(context.shopperName ? { 'data-shopper-account': '1' } : { 'data-shopper-signin': '1' })}
+          >
+            {context.shopperName || 'Sign in'}
+          </a>
           <a href="/cart" className="ts-header__cart">Cart</a>
         </div>
       </header>
@@ -118,26 +146,36 @@ export const categoryTiles = defineComponent({
 
 export const productGrid = defineComponent({
   label: 'Product grid',
-  description: 'Products from a collection, category or search term.',
+  description: 'Products from a collection, category or search term (supports grid or horizontal slider).',
   props: z.object({
     heading: z.string().optional(),
     columns: z.number().int().min(2).max(4).default(4),
+    layout: z.enum(['grid', 'slider']).default('grid'),
     ctaLabel: z.string().optional(),
     ctaHref: z.string().optional(),
   }),
   data: ['collection', 'category', 'search'],
   render: ({ props, data }) => {
     const items = data.kind === 'products' ? data.list.items : [];
+    const isSlider = props.layout === 'slider';
     return (
       <section className="ts-section">
         <div className="ts-section__head">
           {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
-          {props.ctaLabel && props.ctaHref && <a className="ts-link" href={props.ctaHref}>{props.ctaLabel}</a>}
+          <div className="ts-section__tools">
+            {isSlider && items.length > 0 && (
+              <div className="ts-slider-nav">
+                <button type="button" className="ts-slider-btn" data-slider-prev="1" aria-label="Previous products">‹</button>
+                <button type="button" className="ts-slider-btn" data-slider-next="1" aria-label="Next products">›</button>
+              </div>
+            )}
+            {props.ctaLabel && props.ctaHref && <a className="ts-link" href={props.ctaHref}>{props.ctaLabel}</a>}
+          </div>
         </div>
         {items.length === 0 ? (
           <p className="ts-muted">No products to show yet.</p>
         ) : (
-          <div className="ts-grid" style={{ ['--cols' as string]: props.columns }}>
+          <div className={isSlider ? 'ts-slider' : 'ts-grid'} style={{ ['--cols' as string]: props.columns }}>
             {items.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>
         )}
@@ -175,7 +213,7 @@ export const richText = defineComponent({
   render: ({ props }) => (
     <section className="ts-section ts-text">
       {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
-      {props.body.split('\n\n').map((para, i) => <p key={i}>{para}</p>)}
+      <RichContent text={props.body} />
     </section>
   ),
 });
@@ -194,7 +232,16 @@ export const productListing = defineComponent({
   props: z.object({ showSort: z.boolean().default(true), columns: z.number().int().min(2).max(4).default(3) }),
   data: ['route-category'],
   render: ({ props, data, context }) => {
-    if (data.kind !== 'products') return null;
+    if (data.kind !== 'products') {
+      return (
+        <section className="ts-section">
+          <div className="ts-section__head">
+            <h1 className="ts-section__heading">{context.searchParams['categoryName'] ?? 'Products'}</h1>
+          </div>
+          <p className="ts-muted">Unable to load products for this listing right now.</p>
+        </section>
+      );
+    }
     const { list, query } = data;
     const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
     const title = query.text ? `Results for "${query.text}"` : (context.searchParams['categoryName'] ?? 'Products');
@@ -321,7 +368,7 @@ export const productDetail = defineComponent({
               {p.inStock ? props.addToCartLabel : 'Sold out'}
             </button>
           </form>
-          {props.showDescription && p.description && <p className="ts-pdp__desc">{p.description}</p>}
+          {props.showDescription && p.description && <RichContent text={p.description} className="ts-pdp__desc" />}
         </div>
       </section>
     );
