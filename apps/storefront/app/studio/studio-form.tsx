@@ -53,6 +53,15 @@ const PAYMENTS = [
   { id: 'cash-on-delivery', label: 'Cash on delivery', note: 'Pay on arrival' },
 ];
 
+const COMING_SOON_PLATFORMS = [
+  { id: 'shopify', label: 'Shopify', note: 'Storefront API & Checkout' },
+  { id: 'commercetools', label: 'commercetools', note: 'Composable Commerce API' },
+  { id: 'magento', label: 'Adobe Commerce (Magento)', note: 'GraphQL & Catalog' },
+  { id: 'sfcc', label: 'Salesforce Commerce', note: 'SCAPI & B2C Commerce' },
+  { id: 'bigcommerce', label: 'BigCommerce', note: 'Headless Storefront API' },
+  { id: 'woocommerce', label: 'WooCommerce', note: 'REST & Store API' },
+];
+
 const PLACEHOLDERS: Record<string, string> = {
   VTEX_ACCOUNT: 'e.g. mystore (optional — defaults to trika)',
   VTEX_ENVIRONMENT: 'vtexcommercestable',
@@ -307,6 +316,14 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
               <small>
                 {s.id === 'mock' ? 'Sample products, nothing to connect' : `Connect your ${s.label} account`}
               </small>
+            </label>
+          ))}
+          {COMING_SOON_PLATFORMS.map((p) => (
+            <label key={p.id} className="st-card is-disabled" aria-disabled="true">
+              <input type="radio" name="stack" value={p.id} disabled />
+              <span className="st-coming-soon">Coming soon</span>
+              <strong>{p.label}</strong>
+              <small>{p.note}</small>
             </label>
           ))}
         </div>

@@ -1026,6 +1026,17 @@ body { margin: 0; }
   background: rgba(75, 63, 209, 0.08);
   color: #4338ca;
 }
+.st-coming-soon {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+}
 
 .st-field input:focus, .st-field textarea:focus, .st-panel select:focus, .st-panel input:focus {
   outline: none;

@@ -25,7 +25,6 @@ export function LandingPage({ user, storeCount }: Props) {
           <nav className="lp-nav__links">
             <a href="#features">Features</a>
             <a href="#workflow">How it works</a>
-            <a href="#demos">Live demos</a>
             {user ? (
               <>
                 <Link href="/studio/stores">Your stores ({storeCount})</Link>
@@ -55,7 +54,7 @@ export function LandingPage({ user, storeCount }: Props) {
           ) : (
             <>
               <Link href="/login" className="lp-btn">Get started with Google →</Link>
-              <a href="#demos" className="lp-btn lp-btn--ghost">Explore live demos</a>
+              <a href="#features" className="lp-btn lp-btn--ghost">Explore features</a>
             </>
           )}
         </div>
@@ -109,31 +108,6 @@ export function LandingPage({ user, storeCount }: Props) {
             <strong>3. Customize &amp; Publish</strong>
             <p>Fine-tune sections in the Page Builder and publish new versions with zero downtime.</p>
           </div>
-        </div>
-      </section>
-
-      <section id="demos" className="lp-section">
-        <div className="lp-section__head">
-          <h2>Explore live demo storefronts</h2>
-          <p>Preview how the same storefront engine renders different templates and commerce backends.</p>
-        </div>
-        <div className="lp-grid">
-          <Link href="/?store=atelier-demo" prefetch={false} className="lp-demo">
-            <strong>Atelier Demo</strong>
-            <span>Mock Catalog · Editorial serif · Sidebar filters</span>
-          </Link>
-          <Link href="/?store=street-demo" prefetch={false} className="lp-demo">
-            <strong>Street Demo</strong>
-            <span>Mock Catalog · Bold sans · Full-width grid</span>
-          </Link>
-          <Link href="/?store=vtex-demo" prefetch={false} className="lp-demo">
-            <strong>VTEX Demo</strong>
-            <span>VTEX Adapter · Street template · Hosted checkout</span>
-          </Link>
-          <Link href="/?store=kibo-demo" prefetch={false} className="lp-demo">
-            <strong>Kibo Demo</strong>
-            <span>Kibo Adapter · Atelier template · Catalog &amp; cart</span>
-          </Link>
         </div>
       </section>
     </div>
