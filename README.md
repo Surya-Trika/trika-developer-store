@@ -111,7 +111,7 @@ Run `npx nx run-many -t lint` to check.
 | Area | State |
 | --- | --- |
 | Mock adapter | Working end to end, including the cart |
-| VTEX adapter | Catalog, Intelligent Search and the orderForm cart are written but not yet tested against a live account |
+| VTEX adapter | Catalog, categories and Intelligent Search tested against the live `trika` account. Template collections (new, bestsellers, sale) map to Intelligent Search sorts. The orderForm cart is written; hosted checkout not yet tested end to end |
 | Kibo adapter | Catalog and search are written but not yet tested. Creating a cart needs shopper auth (next phase) |
 | Checkout | Built-in checkout and orders work on the demo catalog. VTEX hands off to its hosted checkout. Kibo checkout comes next |
 | Studio (setup wizard and AI writer) | Working. The AI was tested with fake Gemini and Ollama servers, not yet with the live Gemini API. VTEX and Kibo connection tests run live when a store is created |

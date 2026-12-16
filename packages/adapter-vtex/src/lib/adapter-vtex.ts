@@ -103,11 +103,43 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
     };
   }
 
-  /** Builds the Intelligent Search facet path, e.g. "category-1/women/brand/nora". */
-  function facetPath(q: ProductQuery): string {
+  /**
+   * Template collections ("new", "bestsellers", "sale") are not VTEX collections.
+   * They map to an Intelligent Search sort instead. A numeric value is a real
+   * VTEX collection (product cluster) id.
+   */
+  const COLLECTION_SORTS: Record<string, string> = {
+    new: 'release:desc',
+    newest: 'release:desc',
+    bestsellers: 'orders:desc',
+    sale: 'discount:desc',
+  };
+
+  /** Category slug -> its full URL path, e.g. "men-s" -> ["apparel---accessories", "men-s"]. */
+  let categoryPaths: Promise<Map<string, string[]>> | undefined;
+  function categoryPath(slug: string): Promise<string[]> {
+    categoryPaths ??= call<VtexCategoryNode[]>(`${base}/api/catalog_system/pub/category/tree/3`)
+      .then((tree) => {
+        const map = new Map<string, string[]>();
+        const walk = (nodes: VtexCategoryNode[]) =>
+          nodes.forEach((n) => {
+            const parts = new URL(n.url, base).pathname.split('/').filter(Boolean);
+            const last = parts[parts.length - 1];
+            if (last && !map.has(last)) map.set(last, parts);
+            if (n.children?.length) walk(n.children);
+          });
+        walk(tree);
+        return map;
+      })
+      .catch(() => new Map<string, string[]>());
+    return categoryPaths.then((map) => map.get(slug) ?? [slug]);
+  }
+
+  /** Builds the Intelligent Search facet path, e.g. "category-1/women/category-2/dresses/brand/nora". */
+  async function facetPath(q: ProductQuery): Promise<string> {
     const parts: string[] = [];
-    if (q.categorySlug) parts.push('category-1', q.categorySlug);
-    if (q.collection) parts.push('productClusterIds', q.collection);
+    if (q.categorySlug) (await categoryPath(q.categorySlug)).forEach((seg, i) => parts.push(`category-${i + 1}`, seg));
+    if (q.collection && /^\d+$/.test(q.collection)) parts.push('productClusterIds', q.collection);
     for (const [key, values] of Object.entries(q.filters ?? {})) {
       values.forEach((v) => parts.push(key, v));
     }
@@ -172,8 +204,10 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
         sc: salesChannel,
       });
       if (q.text) params.set('query', q.text);
-      if (q.sort && SORTS[q.sort]) params.set('sort', SORTS[q.sort]);
-      const path = facetPath(q);
+      const collectionSort = q.collection ? COLLECTION_SORTS[q.collection.toLowerCase()] : undefined;
+      const sort = (q.sort && SORTS[q.sort]) || collectionSort;
+      if (sort) params.set('sort', sort);
+      const path = await facetPath(q);
 
       const [result, facetRes] = await Promise.all([
         call<{ products: VtexProduct[]; recordsFiltered: number }>(`${search}/product_search/${path}?${params}`),
