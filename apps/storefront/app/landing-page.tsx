@@ -13,7 +13,7 @@ export function LandingPage({ user, storeCount }: Props) {
         <div className="lp-nav__inner">
           <Link href="/" className="lp-brand">
             <span className="lp-brand__mark">T</span>
-            <span>Trika Developer Store</span>
+            <span>Trika Technologies · Developer Store</span>
           </Link>
           <nav className="lp-nav__links">
             <a href="#features">Features</a>
@@ -25,18 +25,19 @@ export function LandingPage({ user, storeCount }: Props) {
                 <Link href="/studio" className="lp-btn lp-btn--sm">Open Wizard</Link>
               </>
             ) : (
-              <Link href="/login" className="lp-btn lp-btn--sm">Sign in with Google</Link>
+              <Link href="/login" className="lp-btn lp-btn--sm">Login</Link>
             )}
           </nav>
         </div>
       </header>
 
       <section className="lp-hero">
-        <div className="lp-hero__badge">AI-Powered Composable Commerce</div>
+        <div className="lp-hero__badge">Trika Technologies · AI-Powered Composable Commerce</div>
         <h1>Launch a production storefront in minutes, on any commerce stack.</h1>
         <p className="lp-hero__lead">
-          Connect VTEX, Kibo, or our built-in catalog. Our guided Studio wizard and Dribbble-inspired AI Design Engine
-          craft your brand copy, colour system, and pages — ready to edit live and publish instantly.
+          Trika Technologies Developer Store lets you connect VTEX, Kibo, or our built-in catalog. Our guided Studio
+          wizard and Dribbble-inspired AI Design Engine craft your brand copy, colour system, and pages — ready to edit
+          live and publish instantly.
         </p>
         <div className="lp-hero__actions">
           {user ? (
@@ -62,7 +63,7 @@ export function LandingPage({ user, storeCount }: Props) {
           <article className="lp-card">
             <span className="lp-card__icon">01</span>
             <h3>Any Commerce Platform</h3>
-            <p>Swap seamlessly between Mock Catalog, VTEX, and Kibo Commerce with encrypted per-store credentials.</p>
+            <p>Swap seamlessly between Trika Technologies, VTEX, and Kibo Commerce with encrypted per-store credentials.</p>
           </article>
           <article className="lp-card">
             <span className="lp-card__icon">02</span>

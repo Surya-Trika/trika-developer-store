@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser, isGoogleOAuthConfigured } from '../../lib/auth';
+import { countUserStores, listUsers } from '../../lib/db';
+import { BackButton } from '../studio/back-button';
 import { demoGoogleSignInAction } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -20,24 +22,28 @@ function GoogleLogo() {
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const user = await getSessionUser();
-  if (user) redirect('/studio');
+  if (user) {
+    const storeCount = await countUserStores(user.email).catch(() => 0);
+    redirect(storeCount > 0 ? '/studio/stores' : '/studio');
+  }
 
   const { error } = await searchParams;
   const oauthReady = isGoogleOAuthConfigured();
+  const savedUsers = oauthReady ? [] : await listUsers().catch(() => []);
 
   return (
     <div className="lp-auth">
       <header className="st-top">
-        <Link className="st-logo" href="/">Trika Developer Store</Link>
-        <Link className="st-top__link" href="/">Back to home</Link>
+        <BackButton href="/" label="Home" />
+        <Link className="st-logo" href="/">Trika Technologies · Developer Store</Link>
       </header>
 
       <main className="lp-auth__main">
         <div className="lp-auth__card">
-          <div className="lp-auth__badge">Studio Access</div>
-          <h1>Sign in to launch your store</h1>
+          <div className="lp-auth__badge">Continue with Google</div>
+          <h1>Sign in to your Studio</h1>
           <p className="lp-auth__sub">
-            Connect with Google to access the Storefront Wizard, AI Design Engine, and Page Builder.
+            First-time users go straight to the Store Wizard. Returning users go to their store list with saved selections.
           </p>
 
           {error && (
@@ -52,23 +58,49 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <span>Continue with Google</span>
             </a>
           ) : (
-            <form action={demoGoogleSignInAction} className="lp-auth__form">
-              <label className="st-field">
-                Full name
-                <input name="name" type="text" required defaultValue="Alex Rivera" placeholder="Your name" />
-              </label>
-              <label className="st-field">
-                Google email
-                <input name="email" type="email" required defaultValue="alex@gmail.com" placeholder="you@gmail.com" />
-              </label>
-              <button type="submit" className="lp-google-btn">
-                <GoogleLogo />
-                <span>Continue with Google</span>
-              </button>
+            <div className="lp-auth__chooser">
+              {savedUsers.length > 0 && (
+                <div className="lp-accounts">
+                  <p className="lp-accounts__label">Choose a Google account</p>
+                  {savedUsers.map((u) => (
+                    <form key={u.email} action={demoGoogleSignInAction}>
+                      <input type="hidden" name="name" value={u.name} />
+                      <input type="hidden" name="email" value={u.email} />
+                      <button type="submit" className="lp-account-row">
+                        <span className="lp-account-avatar">{u.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="lp-account-info">
+                          <strong>{u.name}</strong>
+                          <small>{u.email}</small>
+                        </span>
+                        <GoogleLogo />
+                      </button>
+                    </form>
+                  ))}
+                </div>
+              )}
+
+              <details className="lp-other-account" open={savedUsers.length === 0}>
+                <summary>{savedUsers.length > 0 ? 'Use another Google account' : 'Sign in with Google account'}</summary>
+                <form action={demoGoogleSignInAction} className="lp-auth__form">
+                  <label className="st-field">
+                    Full name
+                    <input name="name" type="text" required placeholder="e.g. Priya Nair" />
+                  </label>
+                  <label className="st-field">
+                    Google email
+                    <input name="email" type="email" required placeholder="e.g. priya@gmail.com" />
+                  </label>
+                  <button type="submit" className="lp-google-btn">
+                    <GoogleLogo />
+                    <span>Continue with Google</span>
+                  </button>
+                </form>
+              </details>
+
               <p className="lp-auth__note">
-                Local preview sign-in. Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in <code>.env.local</code> for live Google OAuth.
+                Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in <code>.env.local</code> to enable live Google OAuth 2.0.
               </p>
-            </form>
+            </div>
           )}
         </div>
       </main>

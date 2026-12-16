@@ -3,6 +3,7 @@ import path from 'node:path';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getStore } from '../../../lib/stores';
+import { BackButton } from '../back-button';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +31,10 @@ export default async function StudioResult({ params }: { params: Promise<{ store
   return (
     <div className="st">
       <header className="st-top">
+        <BackButton href="/studio/stores" />
         <Link className="st-logo" href="/studio">Trika Developer Store</Link>
         <span className="st-top__tag">Studio</span>
+        <Link className="st-top__link" href="/studio/stores">Your stores</Link>
       </header>
       <section className="st-result">
         <div>
@@ -49,6 +52,7 @@ export default async function StudioResult({ params }: { params: Promise<{ store
         </div>
         <div className="st-result__actions">
           <a className="st-submit" href={storeUrl}>Open store</a>
+          <a className="st-secondary" href={`/api/stores/${store.id}/download`} download>Download code (.zip)</a>
           <Link className="st-secondary" href={`/studio/${store.id}/edit`}>Edit pages</Link>
           <Link className="st-secondary" href="/studio">Create another</Link>
         </div>

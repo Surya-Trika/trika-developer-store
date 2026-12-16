@@ -6,6 +6,7 @@ import type { Section, SiteVersion } from '@trika/page-schema';
 import { ADDABLE, fieldLabel, fieldsFor } from '../../../../lib/builder/fields';
 import { getDraft, getPublishedSite, listVersionInfo } from '../../../../lib/site-store';
 import { adapterFor, getStore } from '../../../../lib/stores';
+import { BackButton } from '../../back-button';
 import {
   addSectionAction,
   discardAction,
@@ -70,6 +71,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
   return (
     <div className="st st-builder">
       <header className="st-top">
+        <BackButton href="/studio/stores" />
         <Link className="st-logo" href="/studio">Trika Developer Store</Link>
         <span className="st-top__tag">Page builder</span>
         <strong className="st-builder__store">{store.name}</strong>
@@ -77,6 +79,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           {exists ? `Unpublished changes (based on v${draft.basedOn})` : `Live: version ${live.version}`}
         </span>
         <div className="st-builder__top-actions">
+          <a className="st-secondary" href={`/api/stores/${store.id}/download`} download>Download code</a>
           <a className="st-secondary" href={previewUrl} target="_blank" rel="noreferrer">Preview</a>
           {exists && (
             <form action={discardAction}>{hidden()}<button className="st-secondary" type="submit">Discard</button></form>
@@ -231,7 +234,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
             <span>Draft preview</span>
             <a href={previewUrl} target="_blank" rel="noreferrer">Open in new tab</a>
           </div>
-          <iframe key={previewUrl + (q.notice ?? '')} src={previewUrl} title="Draft preview" />
+          <iframe key={previewUrl + (q.notice ?? '')} src={`${previewUrl}&embed=1`} title="Draft preview" />
         </section>
       </div>
     </div>

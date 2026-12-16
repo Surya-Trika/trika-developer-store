@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, isGoogleOAuthConfigured, type UserSession } from '../../../../../lib/auth';
+import { countUserStores, upsertUser } from '../../../../../lib/db';
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
@@ -42,7 +43,10 @@ export async function GET(request: NextRequest) {
       provider: 'google',
     };
 
-    const response = NextResponse.redirect(new URL('/studio', request.url));
+    await upsertUser(session).catch((err) => console.error('upsertUser failed:', err));
+    const storeCount = await countUserStores(session.email).catch(() => 0);
+
+    const response = NextResponse.redirect(new URL(storeCount > 0 ? '/studio/stores' : '/studio', request.url));
     response.cookies.set(SESSION_COOKIE, JSON.stringify(session), {
       httpOnly: true,
       sameSite: 'lax',

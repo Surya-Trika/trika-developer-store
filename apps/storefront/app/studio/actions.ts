@@ -5,6 +5,8 @@ import path from 'node:path';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { LayoutSchema, PageTypeSchema, PaymentMethodSchema, SitePurposeSchema } from '@trika/page-schema';
+import { getSessionUser } from '../../lib/auth';
+import { recordUserStore, saveUserSelection, upsertUser } from '../../lib/db';
 import { createStoreFromStudio, stackOptions } from '../../lib/studio/create-store';
 
 const FormSchema = z.object({
@@ -14,8 +16,9 @@ const FormSchema = z.object({
   description: z.string().trim().min(10, 'Describe the brand in a sentence or two').max(1000),
   purpose: SitePurposeSchema,
   stack: z.string().min(1, 'Choose a platform'),
+  packages: z.array(z.string()).default([]),
   templateId: z.string().min(1, 'Choose a template'),
-  ai: z.enum(['auto', 'gemini', 'ollama', 'none']),
+  ai: z.enum(['auto', 'gemini', 'claude', 'ollama', 'none']),
   pages: z.array(PageTypeSchema),
   contentPages: z.array(z.enum(['about', 'contact', 'faq'])),
   plpLayout: LayoutSchema,
@@ -36,7 +39,7 @@ function echoValues(formData: FormData): StudioFormState['values'] {
   for (const key of new Set(formData.keys())) {
     if (key.startsWith('$') || SECRET_KEYS.has(key.replace(/^cred\./, ''))) continue;
     const all = formData.getAll(key).map(String);
-    values[key] = ['pages', 'contentPages', 'payments'].includes(key) ? all : (all[0] ?? '');
+    values[key] = ['pages', 'contentPages', 'payments', 'packages'].includes(key) ? all : (all[0] ?? '');
   }
   return values;
 }
@@ -50,6 +53,7 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
     description: formData.get('description'),
     purpose: formData.get('purpose'),
     stack: formData.get('stack'),
+    packages: formData.getAll('packages'),
     templateId: formData.get('templateId'),
     ai: formData.get('ai') ?? 'auto',
     pages: formData.getAll('pages'),
@@ -75,6 +79,7 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
   }
 
   let storeId: string;
+  const user = await getSessionUser();
   try {
     const result = await createStoreFromStudio({
       brandName: d.brandName,
@@ -83,6 +88,7 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
       description: d.description,
       purpose: d.purpose,
       stack: d.stack,
+      packages: d.packages,
       credentials,
       pages: d.pages,
       contentPages: d.contentPages,
@@ -90,11 +96,20 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
       payments: d.payments,
       templateId: d.templateId,
       ai: d.ai,
+      ownerEmail: user?.email,
     });
     storeId = result.storeId;
     const dir = path.join(process.cwd(), 'data', 'sites', storeId);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'generation.json'), JSON.stringify({ ...result, createdAt: new Date().toISOString() }, null, 2));
+
+    if (user) {
+      await upsertUser(user).catch((err) => console.error('upsertUser failed:', err));
+      await Promise.all([
+        saveUserSelection(user.email, echoValues(formData)),
+        recordUserStore(user.email, storeId),
+      ]).catch((err) => console.error('saveUserSelection failed:', err));
+    }
   } catch (error) {
     return { error: (error as Error).message.slice(0, 300), values: echoValues(formData) };
   }

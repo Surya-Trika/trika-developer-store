@@ -18,7 +18,9 @@ interface Props {
   stacks: StackOption[];
   templates: TemplateCard[];
   gemini: { ready: boolean; model: string };
+  claude: { ready: boolean; model: string };
   ollamaModel: string;
+  initialValues?: Record<string, string | string[]>;
 }
 
 const STEPS = [
@@ -70,12 +72,19 @@ function SubmitButton() {
   );
 }
 
-export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }: Props) {
+export function StudioForm({ purposes, stacks, templates, gemini, claude, ollamaModel, initialValues }: Props) {
   const [state, action] = useActionState<StudioFormState, FormData>(createStoreAction, { error: null, values: {} });
-  const [step, setStep] = useState(0);
-  const [maxStep, setMaxStep] = useState(0);
+  const hasSaved = Boolean(initialValues && Object.keys(initialValues).length > 0);
+  const [step, setStep] = useState(() => {
+    if (state.error && /vtex|kibo|platform|package/i.test(state.error)) return 2;
+    if (state.error && /brand/i.test(state.error)) return 0;
+    if (state.error && /payment/i.test(state.error)) return 6;
+    return 0;
+  });
+  const [maxStep, setMaxStep] = useState(hasSaved ? STEPS.length - 1 : 0);
   const [stepError, setStepError] = useState<string | null>(null);
-  const [logoUrl, setLogoUrl] = useState(() => (typeof state.values['logoUrl'] === 'string' ? state.values['logoUrl'] : ''));
+  const v = Object.keys(state.values).length > 0 ? state.values : (initialValues ?? {});
+  const [logoUrl, setLogoUrl] = useState(() => (typeof v['logoUrl'] === 'string' ? v['logoUrl'] : ''));
   const formRef = useRef<HTMLFormElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -100,11 +109,10 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
     reader.readAsDataURL(file);
   }
 
-  const v = state.values;
   const one = (key: string, fallback: string) => (typeof v[key] === 'string' ? (v[key] as string) : fallback);
   const many = (key: string, fallback: string[]) => (Array.isArray(v[key]) ? (v[key] as string[]) : fallback);
   // A fresh key after each failed submit re-mounts the form so the echoed values show.
-  const formKey = JSON.stringify(v);
+  const formKey = JSON.stringify(state.values);
 
   function validateStep(current: number): string | null {
     const form = formRef.current;
@@ -120,6 +128,9 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
     if (current === 2) {
       const stackId = String(data.get('stack') ?? '');
       const option = stacks.find((s) => s.id === stackId);
+      if (option && option.packages.length > 0 && data.getAll('packages').length === 0) {
+        return `Select at least one ${option.label} package.`;
+      }
       const missing = (option?.settings ?? []).filter(
         (s) => s.required && !s.fromServer && !String(data.get(`cred.${s.key}`) ?? '').trim(),
       );
@@ -185,6 +196,11 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
         })}
       </nav>
 
+      {hasSaved && (
+        <p className="st-notice" role="status">
+          Loaded your saved selections from Neon. All wizard steps are unlocked—edit any step or jump straight to AI Writer.
+        </p>
+      )}
       {activeError && <p className="st-error" role="alert">{activeError}</p>}
 
       <fieldset className={`st-step ${step === 0 ? '' : 'is-hidden'}`}>
@@ -244,7 +260,6 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
                 defaultChecked={one('purpose', 'fashion') === p.id}
                 disabled={!p.enabled}
                 required
-                onChange={() => goNext()}
               />
               <strong>{p.label}</strong>
               <small>{p.note}</small>
@@ -270,32 +285,52 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             </label>
           ))}
         </div>
-        {stacks.filter((s) => s.settings.length > 0).map((s) => (
-          <div key={s.id} className={`st-connect st-connect--${s.id}`}>
-            <p className="st-connect__title">Connect {s.label}</p>
-            <div className="st-connect__grid">
-              {s.settings.map((f) => (
-                <label key={f.key} className="st-field">
-                  <span>
-                    {f.label}
-                    {!f.required && <small> (optional)</small>}
-                    {f.fromServer && <small> · set on the server, leave empty to use it</small>}
-                  </span>
-                  <input
-                    name={`cred.${f.key}`}
-                    type={f.secret ? 'password' : 'text'}
-                    autoComplete="off"
-                    defaultValue={f.secret ? '' : one(`cred.${f.key}`, '')}
-                    placeholder={f.secret ? '••••••••' : (PLACEHOLDERS[f.key] ?? '')}
-                  />
-                </label>
-              ))}
+        {stacks.filter((s) => s.packages.length > 0).map((s) => {
+          const defaultPkgs = s.packages.filter((p) => p.defaultSelected).map((p) => p.id);
+          const selectedPkgs = many('packages', defaultPkgs);
+          return (
+            <div key={s.id} className={`st-connect st-connect--${s.id}`}>
+              <p className="st-connect__title">{s.label} DDD packages &amp; modules</p>
+              <div className="st-checks">
+                {s.packages.map((pkg) => (
+                  <label key={pkg.id} className="st-check">
+                    <input
+                      type="checkbox"
+                      name="packages"
+                      value={pkg.id}
+                      defaultChecked={selectedPkgs.includes(pkg.id)}
+                    />
+                    <span>
+                      <strong>{pkg.label}</strong> <small>{pkg.note}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p className="st-connect__title">Connect {s.label}</p>
+              <div className="st-connect__grid">
+                {s.settings.map((f) => (
+                  <label key={f.key} className="st-field">
+                    <span>
+                      {f.label}
+                      {!f.required && <small> (optional)</small>}
+                      {f.fromServer && <small> · set on the server, leave empty to use it</small>}
+                    </span>
+                    <input
+                      name={`cred.${f.key}`}
+                      type={f.secret ? 'password' : 'text'}
+                      autoComplete="off"
+                      defaultValue={f.secret ? '' : one(`cred.${f.key}`, '')}
+                      placeholder={f.secret ? '••••••••' : (PLACEHOLDERS[f.key] ?? '')}
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="st-connect__note">
+                We test the connection before creating the store. Settings are saved encrypted for this store only, and selected modules are scaffolded into your DDD code export.
+              </p>
             </div>
-            <p className="st-connect__note">
-              We test the connection before creating the store. Settings are saved encrypted for this store only.
-            </p>
-          </div>
-        ))}
+          );
+        })}
         <div className="st-wizard-actions">
           <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
           <button type="button" className="st-submit" onClick={goNext}>Next: Pages →</button>
@@ -339,7 +374,6 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
               value="auto"
               defaultChecked={one('templateId', 'auto') === 'auto'}
               required
-              onChange={() => goNext()}
             />
             <div className="st-template__preview" style={{ background: '#0f172a', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
               <div className="st-template__bar" style={{ background: '#38bdf8' }} />
@@ -361,7 +395,6 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
                 value={t.id}
                 defaultChecked={one('templateId', 'auto') === t.id}
                 required
-                onChange={() => goNext()}
               />
               <div className="st-template__preview" style={{ background: t.theme.background, color: t.theme.text, fontFamily: t.theme.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif' }}>
                 <div className="st-template__bar" style={{ background: t.theme.primary }} />
@@ -444,16 +477,11 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
 
       <fieldset className={`st-step ${step === 7 ? '' : 'is-hidden'}`}>
         <legend><span>8</span> AI writer</legend>
-        <div className="st-cards st-cards--4">
+        <div className="st-cards st-cards--5">
           <label className="st-card">
             <input type="radio" name="ai" value="auto" defaultChecked={one('ai', 'auto') === 'auto'} />
             <strong>Auto</strong>
-            <small>Gemini if a key is set, then a local model</small>
-          </label>
-          <label className={`st-card ${gemini.ready ? '' : 'is-disabled'}`}>
-            <input type="radio" name="ai" value="gemini" disabled={!gemini.ready} defaultChecked={one('ai', 'auto') === 'gemini'} />
-            <strong>Gemini</strong>
-            <small>{gemini.ready ? gemini.model : 'Add GEMINI_API_KEY to use'}</small>
+            <small>Uses available AI, then local model</small>
           </label>
           <label className="st-card">
             <input type="radio" name="ai" value="ollama" defaultChecked={one('ai', 'auto') === 'ollama'} />
@@ -464,6 +492,16 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             <input type="radio" name="ai" value="none" defaultChecked={one('ai', 'auto') === 'none'} />
             <strong>No AI</strong>
             <small>Use the template copy</small>
+          </label>
+          <label className="st-card is-disabled">
+            <input type="radio" name="ai" value="gemini" disabled />
+            <strong>Gemini</strong>
+            <small>Coming soon</small>
+          </label>
+          <label className="st-card is-disabled">
+            <input type="radio" name="ai" value="claude" disabled />
+            <strong>Claude</strong>
+            <small>Coming soon</small>
           </label>
         </div>
         <div className="st-wizard-actions">

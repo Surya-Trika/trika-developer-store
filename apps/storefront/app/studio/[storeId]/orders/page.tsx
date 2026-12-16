@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { formatMoney } from '@trika/commerce-sdk';
 import { adapterFor, getStore } from '../../../../lib/stores';
+import { BackButton } from '../../back-button';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Orders | Studio' };
@@ -18,6 +19,7 @@ export default async function OrdersPage({ params }: { params: Promise<{ storeId
   return (
     <div className="st">
       <header className="st-top">
+        <BackButton href="/studio/stores" />
         <Link className="st-logo" href="/studio">Trika Developer Store</Link>
         <span className="st-top__tag">Orders</span>
         <strong className="st-builder__store">{store.name}</strong>

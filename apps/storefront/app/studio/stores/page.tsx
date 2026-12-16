@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '../../../lib/auth';
-import { listStores } from '../../../lib/stores';
+import { isBuiltInDemoStore, listStores } from '../../../lib/stores';
 import { signOutAction } from '../../login/actions';
+import { BackButton } from '../back-button';
+import { DeleteStoreButton } from './delete-store-button';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your Stores | Trika Developer Store' };
@@ -17,6 +19,7 @@ export default async function StudioStoresPage() {
   return (
     <div className="st">
       <header className="st-top">
+        <BackButton href="/" />
         <Link className="st-logo" href="/">Trika Developer Store</Link>
         <span className="st-top__tag">Stores</span>
         <div className="st-top__right">
@@ -52,7 +55,9 @@ export default async function StudioStoresPage() {
                 <td className="st-stores__actions">
                   <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
                   <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
+                  <a href={`/api/stores/${s.id}/download`} download>Download code</a>
                   {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
+                  {!isBuiltInDemoStore(s.id) && <DeleteStoreButton storeId={s.id} storeName={s.name} />}
                 </td>
               </tr>
             ))}

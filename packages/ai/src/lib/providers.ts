@@ -5,19 +5,22 @@
  */
 
 export interface JsonProvider {
-  id: 'gemini' | 'ollama';
+  id: 'gemini' | 'claude' | 'ollama';
   label: string;
   /** Returns the model's reply parsed as JSON. Throws on any failure. */
   generateJson(system: string, prompt: string): Promise<unknown>;
 }
 
-export type ProviderChoice = 'auto' | 'gemini' | 'ollama' | 'none';
+export type ProviderChoice = 'auto' | 'gemini' | 'claude' | 'ollama' | 'none';
 
 export interface AiEnv {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   /** Override for a proxy or test server; defaults to Google's endpoint. */
   GEMINI_BASE_URL?: string;
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MODEL?: string;
+  ANTHROPIC_BASE_URL?: string;
   OLLAMA_URL?: string;
   OLLAMA_MODEL?: string;
   AI_TIMEOUT_MS?: string;
@@ -32,31 +35,86 @@ export function parseJsonReply(text: string): unknown {
 export function createGeminiProvider(env: AiEnv): JsonProvider {
   const key = env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY is not set');
-  const model = env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const primaryModel = env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const fallbackModels = ['gemini-3.8-flash', 'gemini-2.5-flash'].filter((m) => m !== primaryModel);
   const timeout = Number(env.AI_TIMEOUT_MS) || 120_000;
   const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+
+  async function callModel(model: string, system: string, prompt: string): Promise<Response> {
+    return fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key! },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        // Newer Gemini models reject sampling settings, so only output format and token cap are set.
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2048 },
+      }),
+      signal: AbortSignal.timeout(timeout),
+    });
+  }
+
   return {
     id: 'gemini',
-    label: `Gemini (${model})`,
+    label: `Gemini (${primaryModel})`,
     async generateJson(system, prompt) {
-      const res = await fetch(
-        `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            // Newer Gemini models reject sampling settings, so only output format and token cap are set.
-            generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2048 },
-          }),
-          signal: AbortSignal.timeout(timeout),
+      let lastError = '';
+      for (const model of [primaryModel, ...fallbackModels]) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const res = await callModel(model, system, prompt);
+          if (res.ok) {
+            const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+            const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+            if (!text) throw new Error('Gemini returned an empty reply');
+            return parseJsonReply(text);
+          }
+          lastError = `Gemini (${model}) returned ${res.status}: ${(await res.text()).slice(0, 300)}`;
+          if (res.status === 503 || res.status === 429) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          if (res.status === 404) break;
+          throw new Error(lastError);
+        }
+      }
+      throw new Error(lastError || 'Gemini request failed');
+    },
+  };
+}
+
+export function createClaudeProvider(env: AiEnv): JsonProvider {
+  const key = env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error('ANTHROPIC_API_KEY is not set');
+  const model = env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514';
+  const timeout = Number(env.AI_TIMEOUT_MS) || 120_000;
+  const base = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
+  return {
+    id: 'claude',
+    label: `Claude (${model})`,
+    async generateJson(system, prompt) {
+      const res = await fetch(`${base}/v1/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
         },
-      );
-      if (!res.ok) throw new Error(`Gemini returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-      const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-      if (!text) throw new Error('Gemini returned an empty reply');
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          system,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (!res.ok) throw new Error(`Claude returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const body = (await res.json()) as { content?: { type?: string; text?: string }[] };
+      const text =
+        body.content
+          ?.filter((b) => b.type === 'text')
+          .map((b) => b.text ?? '')
+          .join('') ?? '';
+      if (!text) throw new Error('Claude returned an empty reply');
       return parseJsonReply(text);
     },
   };
@@ -100,6 +158,7 @@ export function providersFor(choice: ProviderChoice, env: AiEnv): JsonProvider[]
   if (choice === 'none') return [];
   const list: JsonProvider[] = [];
   if ((choice === 'auto' || choice === 'gemini') && env.GEMINI_API_KEY) list.push(createGeminiProvider(env));
+  if ((choice === 'auto' || choice === 'claude') && env.ANTHROPIC_API_KEY) list.push(createClaudeProvider(env));
   if (choice === 'auto' || choice === 'ollama') list.push(createOllamaProvider(env));
   return list;
 }

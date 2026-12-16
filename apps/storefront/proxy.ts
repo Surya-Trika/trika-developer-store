@@ -7,13 +7,15 @@ import { NextResponse, type NextRequest } from 'next/server';
  */
 export function proxy(request: NextRequest) {
   const fromQuery = request.nextUrl.searchParams.get('store');
-  const storeId = fromQuery ?? request.cookies.get('store')?.value ?? '';
+  const isRootLanding = request.nextUrl.pathname === '/' && !fromQuery;
+  const storeId = isRootLanding ? '' : (fromQuery ?? request.cookies.get('store')?.value ?? '');
 
   const headers = new Headers(request.headers);
   headers.set('x-store-id', storeId);
 
   const response = NextResponse.next({ request: { headers } });
   if (fromQuery) response.cookies.set('store', fromQuery, { path: '/', sameSite: 'lax' });
+  else if (isRootLanding && request.cookies.has('store')) response.cookies.delete('store');
   return response;
 }
 

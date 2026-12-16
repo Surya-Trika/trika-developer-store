@@ -13,7 +13,7 @@ import { categories, products, type MockProduct } from './catalog';
 
 export const mockAdapterInfo: AdapterInfo = {
   id: 'mock',
-  label: 'Demo catalog (no platform)',
+  label: 'Trika Technologies',
   settings: [],
 };
 

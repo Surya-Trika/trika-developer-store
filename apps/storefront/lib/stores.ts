@@ -1,11 +1,12 @@
 import 'server-only';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AdapterRegistry, type CommerceAdapter } from '@trika/commerce-sdk';
 import { createMockAdapter, mockAdapterInfo } from '@trika/adapter-mock';
 import { createKiboAdapter, kiboAdapterInfo } from '@trika/adapter-kibo';
 import { createVtexAdapter, vtexAdapterInfo } from '@trika/adapter-vtex';
 import { StoreConfigSchema, type StoreConfig } from '@trika/page-schema';
+import { deleteUserStore, listDbStores, upsertDbStore } from './db';
 import { loadStoreSecrets } from './secrets';
 
 /** Every supported platform. Adding a platform = one more register() call. */
@@ -47,7 +48,8 @@ function migrate(raw: unknown): unknown {
  * broken entry is skipped and logged instead of taking every page down.
  */
 export async function listStores(): Promise<StoreConfig[]> {
-  const raw = [...(await readJsonArray(DEMO_STORES_FILE)), ...(await readJsonArray(LOCAL_STORES_FILE))];
+  const dbStores = await listDbStores().catch(() => []);
+  const raw = [...(await readJsonArray(DEMO_STORES_FILE)), ...(await readJsonArray(LOCAL_STORES_FILE)), ...dbStores];
   const stores: StoreConfig[] = [];
   for (const entry of raw) {
     const parsed = StoreConfigSchema.safeParse(migrate(entry));
@@ -61,11 +63,54 @@ export async function listStores(): Promise<StoreConfig[]> {
   return stores;
 }
 
-/** Saves a store created in the Studio to the local (git-ignored) store list. */
-export async function addLocalStore(store: StoreConfig): Promise<void> {
+/** Saves a store created in the Studio to Neon Postgres and the local (git-ignored) store list. */
+export async function addLocalStore(store: StoreConfig, ownerEmail?: string): Promise<void> {
+  await upsertDbStore(store, ownerEmail).catch((err) => console.error('upsertDbStore failed:', err));
   const local = await readJsonArray(LOCAL_STORES_FILE);
   local.push(store);
   await writeFile(LOCAL_STORES_FILE, `${JSON.stringify(local, null, 2)}\n`);
+}
+
+const DEMO_IDS = new Set(['atelier-demo', 'street-demo', 'vtex-demo', 'kibo-demo']);
+
+export function isBuiltInDemoStore(id: string): boolean {
+  return DEMO_IDS.has(id);
+}
+
+/** Deletes a user-created store, its generated site versions, and its encrypted secrets. */
+export async function deleteStore(storeId: string): Promise<boolean> {
+  if (DEMO_IDS.has(storeId)) return false;
+
+  let removed = false;
+  for (const file of [LOCAL_STORES_FILE, DEMO_STORES_FILE]) {
+    const entries = await readJsonArray(file);
+    const next = entries.filter((e) => (e as { id?: string })?.id !== storeId);
+    if (next.length !== entries.length) {
+      await writeFile(file, `${JSON.stringify(next, null, 2)}\n`);
+      removed = true;
+    }
+  }
+
+  await deleteUserStore(storeId).catch((err) => console.error('deleteUserStore failed:', err));
+  const safeId = storeId.replace(/[^a-z0-9-]/g, '');
+  if (safeId) {
+    await rm(path.join(process.cwd(), 'data', 'sites', safeId), { recursive: true, force: true });
+    await rm(path.join(process.cwd(), 'data', 'secrets', `${safeId}.json`), { force: true });
+  }
+  return removed;
+}
+
+export async function markStoreConnected(storeId: string): Promise<void> {
+  const store = await getStore(storeId);
+  if (!store) return;
+  const updated: StoreConfig = { ...store, stack: { ...store.stack, hasCredentials: true } };
+  await upsertDbStore(updated).catch((err) => console.error('upsertDbStore failed:', err));
+  const local = await readJsonArray(LOCAL_STORES_FILE);
+  const idx = local.findIndex((e) => (e as { id?: string })?.id === storeId);
+  if (idx >= 0) {
+    local[idx] = updated;
+    await writeFile(LOCAL_STORES_FILE, `${JSON.stringify(local, null, 2)}\n`);
+  }
 }
 
 export async function getStore(id: string): Promise<StoreConfig | undefined> {

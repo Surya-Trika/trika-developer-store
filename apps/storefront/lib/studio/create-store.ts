@@ -23,6 +23,7 @@ export interface StudioInput {
   description: string;
   purpose: SitePurpose;
   stack: string;
+  packages?: string[];
   /** Connection settings typed in the Studio, keyed by adapter setting (VTEX_ACCOUNT, ...). */
   credentials: Record<string, string>;
   pages: PageType[];
@@ -31,6 +32,7 @@ export interface StudioInput {
   payments: PaymentMethod[];
   templateId: string;
   ai: ProviderChoice;
+  ownerEmail?: string;
 }
 
 export interface StudioResult {
@@ -42,14 +44,39 @@ export interface StudioResult {
   warnings: string[];
 }
 
+export interface StackPackage {
+  id: string;
+  label: string;
+  note: string;
+  defaultSelected?: boolean;
+}
+
 export interface StackOption {
   id: string;
   label: string;
   settings: { key: string; label: string; secret?: boolean; required: boolean; fromServer: boolean }[];
+  packages: StackPackage[];
   /** Built-in checkout (placeOrder) or the platform's own hosted checkout. */
   checkout: 'built-in' | 'hosted' | 'not-yet';
   oms: Oms;
 }
+
+const PLATFORM_PACKAGES: Record<string, StackPackage[]> = {
+  vtex: [
+    { id: 'intelligent-search', label: 'Intelligent Search', note: '/api/io/intelligent-search (autocomplete, facets, PLP)', defaultSelected: true },
+    { id: 'catalog', label: 'Catalog & SKUs', note: '/api/catalog_system (categories, products, SKUs)', defaultSelected: true },
+    { id: 'checkout-orderform', label: 'Checkout (orderForm)', note: '/api/checkout/pub/orderForm (cart, shipping, profile)', defaultSelected: true },
+    { id: 'oms', label: 'OMS (Orders)', note: '/api/oms/pvt/orders (order lifecycle & fulfillment)', defaultSelected: true },
+    { id: 'pricing', label: 'Pricing & Promotions', note: '/api/pricing & /api/rnb (price tables & promos)' },
+  ],
+  kibo: [
+    { id: 'catalog-search', label: 'Catalog & Search', note: 'catalogStorefront (products, categories, search)', defaultSelected: true },
+    { id: 'cart-checkout', label: 'Cart & Checkout', note: 'commerce.cart & commerce.checkout', defaultSelected: true },
+    { id: 'orders', label: 'Order Management (OMS)', note: 'commerce.orders (tracking, fulfillment, returns)', defaultSelected: true },
+    { id: 'inventory', label: 'Inventory & BOPIS', note: 'inventory (multi-location stock, ship-from-store)', defaultSelected: true },
+    { id: 'customers', label: 'Customers & B2B', note: 'commerce.customer (accounts, B2B orgs & price lists)' },
+  ],
+};
 
 /** What the Studio shows for each platform. fromServer = already set in the server's environment. */
 export function stackOptions(): StackOption[] {
@@ -57,6 +84,7 @@ export function stackOptions(): StackOption[] {
     id: info.id,
     label: info.label,
     settings: info.settings.map((s) => ({ ...s, fromServer: Boolean(process.env[s.key]) })),
+    packages: PLATFORM_PACKAGES[info.id] ?? [],
     checkout: info.id === 'mock' ? 'built-in' : info.id === 'vtex' ? 'hosted' : 'not-yet',
     oms: info.id === 'mock' ? 'built-in' : 'platform',
   }));
@@ -114,6 +142,7 @@ export async function createStoreFromStudio(input: StudioInput): Promise<StudioR
   const typedSecrets = Object.fromEntries(
     Object.entries(input.credentials).filter(([key, value]) => value.trim() && option.settings.some((s) => s.key === key)),
   );
+  const selectedPackages = (input.packages ?? []).filter((p) => option.packages.some((pkg) => pkg.id === p));
   const pages = [...new Set<PageType>([...REQUIRED_PAGES, ...input.pages, ...(input.contentPages.length ? ['content' as const] : [])])];
   const payments: PaymentMethod[] = option.checkout === 'built-in' ? input.payments.filter((p) => p !== 'platform') : ['platform'];
 
@@ -126,6 +155,7 @@ export async function createStoreFromStudio(input: StudioInput): Promise<StudioR
     stack: {
       adapter: option.id,
       env: Object.fromEntries(option.settings.map((s) => [s.key, s.key])),
+      packages: selectedPackages,
       hasCredentials: Object.keys(typedSecrets).length > 0,
     },
     pages,
@@ -140,7 +170,7 @@ export async function createStoreFromStudio(input: StudioInput): Promise<StudioR
   if (store.stack.hasCredentials) await saveStoreSecrets(store.id, typedSecrets);
   await publishSite({ storeId: store.id, theme: site.theme, chrome: site.chrome, pages: applySelection(site, store) });
 
-  await addLocalStore(store);
+  await addLocalStore(store, input.ownerEmail);
 
   const warnings = selectionWarning ? [selectionWarning, ...site.warnings] : site.warnings;
   return {

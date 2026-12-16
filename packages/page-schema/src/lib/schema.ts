@@ -96,6 +96,8 @@ export const StoreConfigSchema = z.object({
     adapter: z.string().min(1),
     /** Names of env variables holding this store's settings, keyed by adapter setting. */
     env: z.record(z.string(), z.string()).default({}),
+    /** Selected platform packages/modules (e.g. VTEX Intelligent Search, Kibo Inventory). */
+    packages: z.array(z.string()).default([]),
     /** True when the Studio saved this store's own (encrypted) connection settings. */
     hasCredentials: z.boolean().default(false),
   }),

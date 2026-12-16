@@ -4,9 +4,11 @@ import { redirect } from 'next/navigation';
 import type { SitePurpose } from '@trika/page-schema';
 import { templates } from '@trika/templates';
 import { getSessionUser } from '../../lib/auth';
+import { getUserSelection } from '../../lib/db';
 import { listStores } from '../../lib/stores';
 import { stackOptions } from '../../lib/studio/create-store';
 import { signOutAction } from '../login/actions';
+import { BackButton } from './back-button';
 import { StudioForm, type TemplateCard } from './studio-form';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +26,10 @@ export default async function StudioPage() {
   if (!user) redirect('/login');
 
   const withTemplates = new Set(templates.flatMap((t) => t.purposes));
-  const stores = await listStores();
+  const [savedSelection, stores] = await Promise.all([
+    getUserSelection(user.email).catch(() => null),
+    listStores(),
+  ]);
   const cards: TemplateCard[] = templates.map((t) => ({
     id: t.id,
     name: t.name,
@@ -36,6 +41,7 @@ export default async function StudioPage() {
   return (
     <div className="st">
       <header className="st-top">
+        <BackButton href="/" />
         <Link className="st-logo" href="/">Trika Developer Store</Link>
         <span className="st-top__tag">Wizard</span>
         <div className="st-top__right">
@@ -57,7 +63,9 @@ export default async function StudioPage() {
         stacks={stackOptions()}
         templates={cards}
         gemini={{ ready: Boolean(process.env['GEMINI_API_KEY']), model: process.env['GEMINI_MODEL'] ?? 'gemini-3.8-flash' }}
+        claude={{ ready: Boolean(process.env['ANTHROPIC_API_KEY']), model: process.env['ANTHROPIC_MODEL'] ?? 'claude-sonnet-4-20250514' }}
         ollamaModel={process.env['OLLAMA_MODEL'] ?? 'llama3.2'}
+        initialValues={savedSelection ?? undefined}
       />
     </div>
   );
