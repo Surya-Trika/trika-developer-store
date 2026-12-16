@@ -49,8 +49,8 @@ Thumbs.db
 # Next.js
 .next
 out
-data/sites/*
-!data/sites/.gitkeep
+apps/storefront/data/sites/*
+!apps/storefront/data/sites/.gitkeep
 apps/storefront/data/secrets/
 apps/storefront/data/.secrets-key
 .env.local
