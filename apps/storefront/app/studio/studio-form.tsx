@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useFormStatus } from 'react-dom';
 import type { StackOption } from '../../lib/studio/create-store';
 import { createStoreAction, type StudioFormState } from './actions';
@@ -20,6 +20,17 @@ interface Props {
   gemini: { ready: boolean; model: string };
   ollamaModel: string;
 }
+
+const STEPS = [
+  { id: 0, title: 'Brand' },
+  { id: 1, title: 'Purpose' },
+  { id: 2, title: 'Platform' },
+  { id: 3, title: 'Pages' },
+  { id: 4, title: 'Template' },
+  { id: 5, title: 'Layout' },
+  { id: 6, title: 'Checkout' },
+  { id: 7, title: 'AI Writer' },
+] as const;
 
 const REQUIRED = [
   { id: 'home', label: 'Home' },
@@ -61,43 +72,192 @@ function SubmitButton() {
 
 export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }: Props) {
   const [state, action] = useActionState<StudioFormState, FormData>(createStoreAction, { error: null, values: {} });
+  const [step, setStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState(() => (typeof state.values['logoUrl'] === 'string' ? state.values['logoUrl'] : ''));
+  const formRef = useRef<HTMLFormElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    tabRefs.current[step]?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [step]);
+
+  function handleLogoFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 150_000) {
+      setStepError('Logo image must be under 150 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLogoUrl(reader.result);
+        setStepError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   const v = state.values;
   const one = (key: string, fallback: string) => (typeof v[key] === 'string' ? (v[key] as string) : fallback);
   const many = (key: string, fallback: string[]) => (Array.isArray(v[key]) ? (v[key] as string[]) : fallback);
   // A fresh key after each failed submit re-mounts the form so the echoed values show.
   const formKey = JSON.stringify(v);
 
-  return (
-    <form key={formKey} action={action} className="st-form">
-      {state.error && <p className="st-error" role="alert">{state.error}</p>}
+  function validateStep(current: number): string | null {
+    const form = formRef.current;
+    if (!form) return null;
+    const data = new FormData(form);
 
-      <fieldset className="st-step">
+    if (current === 0) {
+      const brand = String(data.get('brandName') ?? '').trim();
+      const desc = String(data.get('description') ?? '').trim();
+      if (brand.length < 2) return 'Enter a brand name (at least 2 characters).';
+      if (desc.length < 10) return 'Describe your brand in at least 10 characters.';
+    }
+    if (current === 2) {
+      const stackId = String(data.get('stack') ?? '');
+      const option = stacks.find((s) => s.id === stackId);
+      const missing = (option?.settings ?? []).filter(
+        (s) => s.required && !s.fromServer && !String(data.get(`cred.${s.key}`) ?? '').trim(),
+      );
+      if (missing.length) return `Enter the ${option?.label} ${missing.map((m) => m.label).join(', ')}.`;
+    }
+    if (current === 6) {
+      const stackId = String(data.get('stack') ?? '');
+      const option = stacks.find((s) => s.id === stackId);
+      if (option?.checkout === 'built-in' && data.getAll('payments').length === 0) {
+        return 'Choose at least one payment method.';
+      }
+    }
+    return null;
+  }
+
+  function goNext() {
+    const err = validateStep(step);
+    if (err) {
+      setStepError(err);
+      return;
+    }
+    setStepError(null);
+    const next = Math.min(STEPS.length - 1, step + 1);
+    setStep(next);
+    setMaxStep((prev) => Math.max(prev, next));
+  }
+
+  function goBack() {
+    setStepError(null);
+    setStep((prev) => Math.max(0, prev - 1));
+  }
+
+  function jumpTo(target: number) {
+    if (target > maxStep) return;
+    setStepError(null);
+    setStep(target);
+  }
+
+  const activeError = stepError ?? state.error;
+
+  return (
+    <form ref={formRef} key={formKey} action={action} className="st-form">
+      <nav className="st-wizard-nav" aria-label="Store setup steps">
+        {STEPS.map((s) => {
+          const isCurrent = s.id === step;
+          const isDone = s.id < maxStep || (s.id <= maxStep && !isCurrent);
+          const isLocked = s.id > maxStep;
+          return (
+            <button
+              key={s.id}
+              ref={(el) => {
+                tabRefs.current[s.id] = el;
+              }}
+              type="button"
+              disabled={isLocked}
+              onClick={() => jumpTo(s.id)}
+              className={`st-wizard-tab ${isCurrent ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
+            >
+              <span className="st-wizard-tab__num">{s.id + 1}</span>
+              <span className="st-wizard-tab__title">{s.title}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeError && <p className="st-error" role="alert">{activeError}</p>}
+
+      <fieldset className={`st-step ${step === 0 ? '' : 'is-hidden'}`}>
         <legend><span>1</span> Your brand</legend>
-        <label className="st-field">
-          Brand name
-          <input name="brandName" required minLength={2} maxLength={40} defaultValue={one('brandName', '')} placeholder="e.g. Kavya Threads" />
-        </label>
+        <div className="st-brand-grid">
+          <label className="st-field">
+            Company / brand name
+            <input name="brandName" required minLength={2} maxLength={40} defaultValue={one('brandName', '')} placeholder="e.g. Kavya Threads" />
+          </label>
+          <label className="st-field">
+            <span>Logo wordmark <small>(optional)</small></span>
+            <input name="logo" maxLength={40} defaultValue={one('logo', '')} placeholder="Defaults to brand name" />
+          </label>
+        </div>
+        <div className="st-field">
+          <span>Brand logo image <small>(optional — paste URL or upload)</small></span>
+          <div className="st-logo-row">
+            <input
+              name="logoUrl"
+              type="text"
+              value={logoUrl}
+              onChange={(e) => setLogoUrl(e.target.value)}
+              placeholder="https://... or upload an image"
+            />
+            <label className="st-upload-btn">
+              Upload logo
+              <input type="file" accept="image/*" onChange={handleLogoFile} hidden />
+            </label>
+            {logoUrl && (
+              <div className="st-logo-preview">
+                <img src={logoUrl} alt="Logo preview" />
+                <button type="button" onClick={() => setLogoUrl('')} aria-label="Remove logo">×</button>
+              </div>
+            )}
+          </div>
+        </div>
         <label className="st-field">
           Describe the brand
           <textarea name="description" required minLength={10} maxLength={1000} rows={3} defaultValue={one('description', '')}
             placeholder="e.g. Handwoven cotton sarees and kurtas from Bengaluru, made by local weavers. Calm, earthy and premium." />
         </label>
+        <div className="st-wizard-actions">
+          <span />
+          <button type="button" className="st-submit" onClick={goNext}>Next: Site purpose →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 1 ? '' : 'is-hidden'}`}>
         <legend><span>2</span> What is the site for?</legend>
         <div className="st-cards st-cards--4">
           {purposes.map((p) => (
             <label key={p.id} className={`st-card ${p.enabled ? '' : 'is-disabled'}`}>
-              <input type="radio" name="purpose" value={p.id} defaultChecked={one('purpose', 'fashion') === p.id} disabled={!p.enabled} required />
+              <input
+                type="radio"
+                name="purpose"
+                value={p.id}
+                defaultChecked={one('purpose', 'fashion') === p.id}
+                disabled={!p.enabled}
+                required
+                onChange={() => goNext()}
+              />
               <strong>{p.label}</strong>
               <small>{p.note}</small>
             </label>
           ))}
         </div>
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: Platform →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 2 ? '' : 'is-hidden'}`}>
         <legend><span>3</span> Commerce platform</legend>
         <div className="st-cards st-cards--3">
           {stacks.map((s) => (
@@ -136,9 +296,13 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             </p>
           </div>
         ))}
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: Pages →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 3 ? '' : 'is-hidden'}`}>
         <legend><span>4</span> Pages</legend>
         <div className="st-checks">
           {REQUIRED.map((p) => (
@@ -159,14 +323,46 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             </label>
           ))}
         </div>
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: Template →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 4 ? '' : 'is-hidden'}`}>
         <legend><span>5</span> Template</legend>
-        <div className="st-cards st-cards--2">
-          {templates.map((t, i) => (
+        <div className="st-cards st-cards--3">
+          <label className="st-card st-template">
+            <input
+              type="radio"
+              name="templateId"
+              value="auto"
+              defaultChecked={one('templateId', 'auto') === 'auto'}
+              required
+              onChange={() => goNext()}
+            />
+            <div className="st-template__preview" style={{ background: '#0f172a', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
+              <div className="st-template__bar" style={{ background: '#38bdf8' }} />
+              <div className="st-template__hero" style={{ background: '#1e293b', color: '#f8fafc', borderRadius: 8 }}>AI</div>
+              <div className="st-template__tiles">
+                {[0, 1, 2].map((n) => (
+                  <span key={n} style={{ background: n === 1 ? '#38bdf8' : '#334155', borderRadius: 6 }} />
+                ))}
+              </div>
+            </div>
+            <strong>AI Design Engine</strong>
+            <small>Picks the best template &amp; UI style using dribbble.com/tags/ui inspiration</small>
+          </label>
+          {templates.map((t) => (
             <label key={t.id} className="st-card st-template">
-              <input type="radio" name="templateId" value={t.id} defaultChecked={one('templateId', templates[0]?.id ?? '') === t.id || (!v['templateId'] && i === 0)} required />
+              <input
+                type="radio"
+                name="templateId"
+                value={t.id}
+                defaultChecked={one('templateId', 'auto') === t.id}
+                required
+                onChange={() => goNext()}
+              />
               <div className="st-template__preview" style={{ background: t.theme.background, color: t.theme.text, fontFamily: t.theme.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif' }}>
                 <div className="st-template__bar" style={{ background: t.theme.primary }} />
                 <div className="st-template__hero" style={{ background: t.theme.primary, color: t.theme.background, borderRadius: t.theme.radius }}>Aa</div>
@@ -181,9 +377,13 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             </label>
           ))}
         </div>
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: Layout →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 5 ? '' : 'is-hidden'}`}>
         <legend><span>6</span> Product listing layout</legend>
         <div className="st-cards st-cards--2">
           <label className="st-card">
@@ -205,9 +405,13 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             </label>
           ))}
         </div>
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: Checkout →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 6 ? '' : 'is-hidden'}`}>
         <legend><span>7</span> Checkout, payments and orders</legend>
         {stacks.map((s) => (
           <div key={s.id} className={`st-checkout-info st-checkout-info--${s.id}`}>
@@ -232,9 +436,13 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             )}
           </div>
         ))}
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <button type="button" className="st-submit" onClick={goNext}>Next: AI writer →</button>
+        </div>
       </fieldset>
 
-      <fieldset className="st-step">
+      <fieldset className={`st-step ${step === 7 ? '' : 'is-hidden'}`}>
         <legend><span>8</span> AI writer</legend>
         <div className="st-cards st-cards--4">
           <label className="st-card">
@@ -258,9 +466,11 @@ export function StudioForm({ purposes, stacks, templates, gemini, ollamaModel }:
             <small>Use the template copy</small>
           </label>
         </div>
+        <div className="st-wizard-actions">
+          <button type="button" className="st-secondary" onClick={goBack}>← Back</button>
+          <SubmitButton />
+        </div>
       </fieldset>
-
-      <SubmitButton />
     </form>
   );
 }

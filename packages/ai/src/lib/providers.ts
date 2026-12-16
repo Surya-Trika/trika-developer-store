@@ -33,7 +33,7 @@ export function createGeminiProvider(env: AiEnv): JsonProvider {
   const key = env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY is not set');
   const model = env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const timeout = Number(env.AI_TIMEOUT_MS) || 45_000;
+  const timeout = Number(env.AI_TIMEOUT_MS) || 120_000;
   const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
   return {
     id: 'gemini',
@@ -47,8 +47,8 @@ export function createGeminiProvider(env: AiEnv): JsonProvider {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            // Newer Gemini models reject sampling settings, so only the output format is set.
-            generationConfig: { responseMimeType: 'application/json' },
+            // Newer Gemini models reject sampling settings, so only output format and token cap are set.
+            generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2048 },
           }),
           signal: AbortSignal.timeout(timeout),
         },

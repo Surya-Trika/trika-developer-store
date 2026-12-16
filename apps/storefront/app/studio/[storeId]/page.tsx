@@ -8,6 +8,9 @@ export const dynamic = 'force-dynamic';
 
 interface Generation {
   generatedBy: string;
+  templateId?: string;
+  templateReason?: string;
+  designReference?: string;
   warnings: string[];
 }
 
@@ -34,9 +37,10 @@ export default async function StudioResult({ params }: { params: Promise<{ store
         <div>
           <h1>{store.name} is live</h1>
           <p>
-            Store id <code>{store.id}</code> · {store.stack.adapter} · {store.pages.length} pages · copy by{' '}
+            Store id <code>{store.id}</code> · {store.stack.adapter} · template <strong>{store.templateId.replace('fashion-', '')}</strong> · {store.pages.length} pages · copy by{' '}
             <strong>{generation?.generatedBy === 'template' ? 'the template (no AI)' : generation?.generatedBy ?? 'unknown'}</strong>
           </p>
+          {generation?.templateReason && <p><small>AI template choice: {generation.templateReason}</small></p>}
           {generation?.warnings.length ? (
             <ul className="st-warnings">
               {generation.warnings.map((w) => <li key={w}>{w}</li>)}

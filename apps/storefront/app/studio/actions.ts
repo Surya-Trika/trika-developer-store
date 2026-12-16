@@ -9,6 +9,8 @@ import { createStoreFromStudio, stackOptions } from '../../lib/studio/create-sto
 
 const FormSchema = z.object({
   brandName: z.string().trim().min(2, 'Enter a brand name').max(40),
+  logo: z.string().trim().max(40).optional(),
+  logoUrl: z.string().trim().max(250_000).optional(),
   description: z.string().trim().min(10, 'Describe the brand in a sentence or two').max(1000),
   purpose: SitePurposeSchema,
   stack: z.string().min(1, 'Choose a platform'),
@@ -43,6 +45,8 @@ function echoValues(formData: FormData): StudioFormState['values'] {
 export async function createStoreAction(_prev: StudioFormState, formData: FormData): Promise<StudioFormState> {
   const parsed = FormSchema.safeParse({
     brandName: formData.get('brandName'),
+    logo: formData.get('logo') || undefined,
+    logoUrl: formData.get('logoUrl') || undefined,
     description: formData.get('description'),
     purpose: formData.get('purpose'),
     stack: formData.get('stack'),
@@ -74,6 +78,8 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
   try {
     const result = await createStoreFromStudio({
       brandName: d.brandName,
+      logo: d.logo,
+      logoUrl: d.logoUrl,
       description: d.description,
       purpose: d.purpose,
       stack: d.stack,

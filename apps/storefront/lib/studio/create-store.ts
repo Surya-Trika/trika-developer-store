@@ -10,14 +10,16 @@ import {
   type SitePurpose,
   type StoreConfig,
 } from '@trika/page-schema';
-import { applySelection, getTemplate } from '@trika/templates';
+import { applySelection, getTemplate, templatesFor } from '@trika/templates';
 import { saveStoreSecrets } from '../secrets';
 import { publishSite } from '../site-store';
 import { adapters, addLocalStore } from '../stores';
-import { generateSite } from './generate';
+import { DRIBBBLE_UI_REFERENCE_URL, generateSite, selectTemplateWithAi } from './generate';
 
 export interface StudioInput {
   brandName: string;
+  logo?: string;
+  logoUrl?: string;
   description: string;
   purpose: SitePurpose;
   stack: string;
@@ -34,6 +36,9 @@ export interface StudioInput {
 export interface StudioResult {
   storeId: string;
   generatedBy: string;
+  templateId: string;
+  templateReason?: string;
+  designReference: string;
   warnings: string[];
 }
 
@@ -83,7 +88,22 @@ export async function testConnection(stack: string, typed: Record<string, string
 
 /** Tests the connection, saves the selection as a store, generates the copy and publishes version 1. */
 export async function createStoreFromStudio(input: StudioInput): Promise<StudioResult> {
-  const template = getTemplate(input.templateId);
+  const brief = {
+    brandName: input.brandName,
+    logo: input.logo,
+    logoUrl: input.logoUrl,
+    purpose: input.purpose,
+    description: input.description,
+  };
+  let templateReason: string | undefined;
+  let selectionWarning: string | undefined;
+  let template = input.templateId === 'auto' ? undefined : getTemplate(input.templateId);
+  if (input.templateId === 'auto') {
+    const picked = await selectTemplateWithAi(brief, templatesFor(input.purpose), input.ai);
+    template = picked.template;
+    templateReason = picked.reason;
+    selectionWarning = picked.warning;
+  }
   if (!template) throw new Error(`Unknown template "${input.templateId}"`);
   if (!template.purposes.includes(input.purpose)) throw new Error(`Template "${template.name}" is not made for ${input.purpose}`);
   const option = stackOptions().find((s) => s.id === input.stack);
@@ -115,16 +135,20 @@ export async function createStoreFromStudio(input: StudioInput): Promise<StudioR
     checkout: { payments: payments.length ? payments : ['card'], oms: option.oms },
   });
 
-  const site = await generateSite(
-    { brandName: input.brandName, purpose: input.purpose, description: input.description },
-    template,
-    input.ai,
-  );
+  const site = await generateSite(brief, template, input.ai);
 
   if (store.stack.hasCredentials) await saveStoreSecrets(store.id, typedSecrets);
   await publishSite({ storeId: store.id, theme: site.theme, chrome: site.chrome, pages: applySelection(site, store) });
 
   await addLocalStore(store);
 
-  return { storeId: store.id, generatedBy: site.generatedBy, warnings: site.warnings };
+  const warnings = selectionWarning ? [selectionWarning, ...site.warnings] : site.warnings;
+  return {
+    storeId: store.id,
+    generatedBy: site.generatedBy,
+    templateId: template.id,
+    templateReason,
+    designReference: DRIBBBLE_UI_REFERENCE_URL,
+    warnings,
+  };
 }

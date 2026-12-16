@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { PageRenderer, type RenderContext } from '@trika/components';
-import { adapterFor } from '../../lib/stores';
+import { getSessionUser } from '../../lib/auth';
+import { adapterFor, listStores } from '../../lib/stores';
 import { currentCartId, currentStore } from '../../lib/request';
 import { getSiteForRequest } from '../../lib/site-store';
 import { matchRoute, resolveSections } from '../../lib/resolve';
+import { LandingPage } from '../landing-page';
 import { NotConnected, StoreShell } from '../store-shell';
 
 // Every request renders from the store's current selection and published pages.
@@ -27,9 +29,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StorePage({ params, searchParams }: Props) {
   const store = await currentStore();
-  // No store chosen yet: send the visitor to the Studio to create one.
-  if (!store) redirect('/studio');
   const { slug = [] } = await params;
+  // No store chosen yet: show the product landing page on "/", or send to "/".
+  if (!store) {
+    if (slug.length > 0) redirect('/');
+    const [user, stores] = await Promise.all([getSessionUser(), listStores()]);
+    return <LandingPage user={user} storeCount={stores.length} />;
+  }
   const rawParams = await searchParams;
   const query = Object.fromEntries(
     Object.entries(rawParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),

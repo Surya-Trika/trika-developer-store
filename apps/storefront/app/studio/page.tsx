@@ -1,22 +1,28 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { SitePurpose } from '@trika/page-schema';
 import { templates } from '@trika/templates';
+import { getSessionUser } from '../../lib/auth';
 import { listStores } from '../../lib/stores';
 import { stackOptions } from '../../lib/studio/create-store';
+import { signOutAction } from '../login/actions';
 import { StudioForm, type TemplateCard } from './studio-form';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Studio | Trika Developer Store' };
+export const metadata: Metadata = { title: 'Studio Wizard | Trika Developer Store' };
 
 const PURPOSES: { id: SitePurpose; label: string; note: string }[] = [
   { id: 'fashion', label: 'Fashion', note: 'Clothing, shoes, accessories' },
-  { id: 'electronics', label: 'Electronics', note: 'Coming soon' },
-  { id: 'grocery', label: 'Grocery', note: 'Coming soon' },
-  { id: 'b2b', label: 'B2B', note: 'Coming soon' },
+  { id: 'electronics', label: 'Electronics', note: 'Gadgets, audio, computers' },
+  { id: 'grocery', label: 'Grocery', note: 'Fresh food, pantry, drinks' },
+  { id: 'b2b', label: 'B2B', note: 'Wholesale, bulk, trade' },
 ];
 
 export default async function StudioPage() {
+  const user = await getSessionUser();
+  if (!user) redirect('/login');
+
   const withTemplates = new Set(templates.flatMap((t) => t.purposes));
   const stores = await listStores();
   const cards: TemplateCard[] = templates.map((t) => ({
@@ -30,14 +36,20 @@ export default async function StudioPage() {
   return (
     <div className="st">
       <header className="st-top">
-        <span className="st-logo">Trika Developer Store</span>
-        <span className="st-top__tag">Studio</span>
-        <a className="st-top__link" href="#stores">Your stores ({stores.length})</a>
+        <Link className="st-logo" href="/">Trika Developer Store</Link>
+        <span className="st-top__tag">Wizard</span>
+        <div className="st-top__right">
+          <Link className="st-top__link" href="/studio/stores">Your stores ({stores.length})</Link>
+          <span className="st-user" title={user.email}>{user.name}</span>
+          <form action={signOutAction}>
+            <button type="submit" className="st-signout">Sign out</button>
+          </form>
+        </div>
       </header>
 
       <section className="st-hero">
         <h1>Launch a store in minutes</h1>
-        <p>Pick your platform, pages, layout and checkout, describe your brand, and AI writes the copy and colours. Your store goes live straight away, and you can keep editing it after.</p>
+        <p>Complete each step in the wizard below. Once you finish, AI writes your copy and colours and your store goes live straight away.</p>
       </section>
 
       <StudioForm
@@ -47,30 +59,6 @@ export default async function StudioPage() {
         gemini={{ ready: Boolean(process.env['GEMINI_API_KEY']), model: process.env['GEMINI_MODEL'] ?? 'gemini-3.8-flash' }}
         ollamaModel={process.env['OLLAMA_MODEL'] ?? 'llama3.2'}
       />
-
-      <section id="stores" className="st-stores">
-        <h2>Your stores</h2>
-        <table>
-          <thead>
-            <tr><th>Store</th><th>Platform</th><th>Template</th><th>Pages</th><th /></tr>
-          </thead>
-          <tbody>
-            {stores.map((s) => (
-              <tr key={s.id}>
-                <td><strong>{s.name}</strong><br /><code>{s.id}</code></td>
-                <td>{s.stack.adapter}</td>
-                <td>{s.templateId.replace('fashion-', '')}</td>
-                <td>{s.pages.length + s.contentPages.length - (s.pages.includes('content') ? 1 : 0)}</td>
-                <td className="st-stores__actions">
-                  <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
-                  <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
-                  {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
     </div>
   );
 }

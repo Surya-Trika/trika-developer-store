@@ -18,6 +18,7 @@ export const siteHeader = defineComponent({
   description: 'Logo, navigation, search and cart link. Uses store categories when no links are set.',
   props: z.object({
     logo: z.string().min(1),
+    logoUrl: z.string().optional(),
     links: z.array(Link).default([]),
     showSearch: z.boolean().default(true),
   }),
@@ -31,7 +32,10 @@ export const siteHeader = defineComponent({
           : [];
     return (
       <header className="ts-header">
-        <a className="ts-header__logo" href="/">{props.logo}</a>
+        <a className="ts-header__logo" href="/">
+          {props.logoUrl && <img src={props.logoUrl} alt={props.logo} className="ts-header__logo-img" />}
+          <span>{props.logo}</span>
+        </a>
         <nav className="ts-header__nav">
           {links.map((l) => (
             <a key={l.href} href={l.href}>{l.label}</a>

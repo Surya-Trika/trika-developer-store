@@ -5,7 +5,7 @@ export const fashionStreet: Template = {
   id: 'fashion-street',
   name: 'Street',
   description: 'Bold and high-contrast. Centered hero, bright accent colour, full-width listings.',
-  purposes: ['fashion'],
+  purposes: ['fashion', 'electronics', 'grocery', 'b2b', 'general'],
   theme: { primary: '#111111', accent: '#e63946', background: '#ffffff', text: '#111111', font: 'sans', radius: 12 },
   chrome: {
     header: [
