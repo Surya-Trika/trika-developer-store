@@ -7,7 +7,7 @@ A storefront that renders every request from the store's saved selection (site p
 ```bash
 pnpm install
 npx nx build @trika/storefront
-cd apps/storefront && npx next start -p 3000
+cd apps/storefront ; npx next start -p 3000
 ```
 
 Open http://localhost:3000. With no store chosen, you land on the **Studio** (`/studio`), where clients pick their bundles. To view a store, add `?store=<id>`:
