@@ -23,16 +23,31 @@ export const siteHeader = defineComponent({
     showSearch: z.boolean().default(true),
   }),
   data: ['categories'],
-  render: ({ props, data }) => {
+  render: ({ props, data, context }) => {
+    const isDefaultStubLinks =
+      props.links.length > 0 &&
+      props.links.every((l) => ['/c/men', '/c/women', '/c/accessories'].includes(l.href));
+    const liveCategories =
+      data.kind === 'categories'
+        ? data.categories
+            .filter((c) => !c.parentId)
+            .slice(0, 6)
+            .map((c) => ({ label: c.name, href: `/c/${c.slug}` }))
+        : [];
     const links =
-      props.links.length > 0
-        ? props.links
-        : data.kind === 'categories'
-          ? data.categories.filter((c) => !c.parentId).map((c) => ({ label: c.name, href: `/c/${c.slug}` }))
-          : [];
+      liveCategories.length > 0 && (props.links.length === 0 || isDefaultStubLinks)
+        ? liveCategories
+        : props.links;
+    const homeParams = new URLSearchParams();
+    if (context.storeId) homeParams.set('store', context.storeId);
+    if (context.preview) homeParams.set('preview', 'draft');
+    if (context.searchParams['embed'] === '1') homeParams.set('embed', '1');
+    const homeQs = homeParams.toString();
+    const homeHref = homeQs ? `/?${homeQs}` : '/';
+
     return (
       <header className="ts-header">
-        <a className="ts-header__logo" href="/">
+        <a className="ts-header__logo" href={homeHref}>
           {props.logoUrl && <img src={props.logoUrl} alt={props.logo} className="ts-header__logo-img" />}
           <span>{props.logo}</span>
         </a>
@@ -213,13 +228,24 @@ export const productListing = defineComponent({
             {list.items.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>
         )}
-        {pages > 1 && (
-          <nav className="ts-pager">
-            {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-              <a key={n} href={withParam('page', String(n))} className={n === list.page ? 'is-active' : ''}>{n}</a>
-            ))}
-          </nav>
-        )}
+        {pages > 1 && (() => {
+          const cur = list.page;
+          const nums = new Set<number>([1, pages]);
+          for (let i = Math.max(1, cur - 1); i <= Math.min(pages, cur + 1); i++) nums.add(i);
+          const sorted = [...nums].sort((a, b) => a - b);
+          return (
+            <nav className="ts-pager" aria-label="Pagination">
+              {cur > 1 && <a href={withParam('page', String(cur - 1))}>← Prev</a>}
+              {sorted.map((n, idx) => (
+                <span key={n} className="ts-pager__item">
+                  {idx > 0 && n - sorted[idx - 1]! > 1 && <span className="ts-pager__dots">…</span>}
+                  <a href={withParam('page', String(n))} className={n === cur ? 'is-active' : ''}>{n}</a>
+                </span>
+              ))}
+              {cur < pages && <a href={withParam('page', String(cur + 1))}>Next →</a>}
+            </nav>
+          );
+        })()}
       </section>
     );
   },
@@ -236,22 +262,24 @@ export const facetFilters = defineComponent({
     return (
       <aside className="ts-facets">
         <h2 className="ts-facets__heading">{props.heading}</h2>
-        {data.list.facets.map((f) => (
-          <div key={f.key} className="ts-facet">
+        {data.list.facets.map((f, fi) => (
+          <div key={`${f.key}-${fi}`} className="ts-facet">
             <h3>{f.label}</h3>
-            {f.values.map((v) => {
-              const on = active[f.key]?.includes(v.value);
-              const params = new URLSearchParams();
-              Object.entries(context.searchParams).forEach(([k, val]) => {
-                if (val !== undefined && k !== 'page' && k !== 'categoryName' && !k.startsWith('f.')) params.set(k, val);
-              });
-              if (!on) params.set(`f.${f.key}`, v.value);
-              return (
-                <a key={v.value} href={`${context.path}?${params}`} className={on ? 'is-active' : ''}>
-                  {v.label} <span className="ts-muted">({v.count})</span>
-                </a>
-              );
-            })}
+            <div className="ts-facet__values">
+              {f.values.slice(0, 40).map((v, i) => {
+                const on = active[f.key]?.includes(v.value);
+                const params = new URLSearchParams();
+                Object.entries(context.searchParams).forEach(([k, val]) => {
+                  if (val !== undefined && k !== 'page' && k !== 'categoryName' && !k.startsWith('f.')) params.set(k, val);
+                });
+                if (!on) params.set(`f.${f.key}`, v.value);
+                return (
+                  <a key={`${v.value ?? v.label}-${i}`} href={`${context.path}?${params}`} className={on ? 'is-active' : ''}>
+                    {v.label} <span className="ts-muted">({v.count})</span>
+                  </a>
+                );
+              })}
+            </div>
           </div>
         ))}
       </aside>
@@ -414,6 +442,197 @@ export const faqList = defineComponent({
           <p>{item.answer}</p>
         </details>
       ))}
+    </section>
+  ),
+});
+
+export const bentoGrid = defineComponent({
+  label: 'Bento grid',
+  description: 'Asymmetric glassy showcase tiles inspired by modern bento layouts.',
+  props: z.object({
+    heading: z.string().default('Why shoppers love us'),
+    subheading: z.string().optional(),
+    items: z
+      .array(
+        z.object({
+          title: z.string().min(1),
+          description: z.string().min(1),
+          badge: z.string().optional(),
+          href: z.string().optional(),
+        }),
+      )
+      .default([]),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-bento-wrap">
+      <div className="ts-section__head">
+        <h2 className="ts-section__heading">{props.heading}</h2>
+        {props.subheading && <p className="ts-muted">{props.subheading}</p>}
+      </div>
+      <div className="ts-bento">
+        {props.items.map((item, i) => {
+          const Tag = item.href ? 'a' : 'div';
+          return (
+            <Tag
+              key={item.title + i}
+              {...(item.href ? { href: item.href } : {})}
+              className={`ts-bento__tile ts-glass ${i === 0 ? 'ts-bento__tile--lead' : ''}`}
+            >
+              {item.badge && <span className="ts-pill">{item.badge}</span>}
+              <h3>{item.title}</h3>
+              <p>{item.description}</p>
+            </Tag>
+          );
+        })}
+      </div>
+    </section>
+  ),
+});
+
+export const featureStrip = defineComponent({
+  label: 'Feature strip',
+  description: 'Glassy value-proposition cards for shipping, warranty, and quality.',
+  props: z.object({
+    heading: z.string().optional(),
+    items: z
+      .array(z.object({ title: z.string().min(1), description: z.string().min(1), badge: z.string().optional() }))
+      .default([]),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section">
+      {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
+      <div className="ts-features">
+        {props.items.map((item, i) => (
+          <div key={item.title + i} className="ts-feature ts-glass">
+            {item.badge && <span className="ts-pill">{item.badge}</span>}
+            <h3>{item.title}</h3>
+            <p>{item.description}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  ),
+});
+
+export const testimonials = defineComponent({
+  label: 'Testimonials',
+  description: 'Customer reviews and ratings in glassy interactive cards.',
+  props: z.object({
+    heading: z.string().default('Loved by customers'),
+    items: z
+      .array(
+        z.object({
+          quote: z.string().min(1),
+          author: z.string().min(1),
+          role: z.string().optional(),
+          rating: z.number().int().min(1).max(5).default(5),
+        }),
+      )
+      .default([]),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section">
+      <h2 className="ts-section__heading">{props.heading}</h2>
+      <div className="ts-reviews">
+        {props.items.map((item, i) => (
+          <blockquote key={item.author + i} className="ts-review ts-glass">
+            <div className="ts-review__stars" aria-label={`${item.rating} out of 5 stars`}>
+              {'★'.repeat(item.rating)}{'☆'.repeat(5 - item.rating)}
+            </div>
+            <p className="ts-review__quote">“{item.quote}”</p>
+            <footer className="ts-review__author">
+              <strong>{item.author}</strong>
+              {item.role && <span> · {item.role}</span>}
+            </footer>
+          </blockquote>
+        ))}
+      </div>
+    </section>
+  ),
+});
+
+export const statsBand = defineComponent({
+  label: 'Stats band',
+  description: 'Bold metric counters for social proof and store highlights.',
+  props: z.object({
+    heading: z.string().optional(),
+    items: z.array(z.object({ value: z.string().min(1), label: z.string().min(1), note: z.string().optional() })).default([]),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section">
+      {props.heading && <h2 className="ts-section__heading">{props.heading}</h2>}
+      <div className="ts-stats">
+        {props.items.map((s, i) => (
+          <div key={s.label + i} className="ts-stat ts-glass">
+            <strong className="ts-stat__val">{s.value}</strong>
+            <span className="ts-stat__label">{s.label}</span>
+            {s.note && <small className="ts-muted">{s.note}</small>}
+          </div>
+        ))}
+      </div>
+    </section>
+  ),
+});
+
+export const newsletterBox = defineComponent({
+  label: 'Newsletter signup',
+  description: 'Glassy email signup card with call to action.',
+  props: z.object({
+    eyebrow: z.string().optional(),
+    heading: z.string().default('Stay in the loop'),
+    subheading: z.string().optional(),
+    placeholder: z.string().default('you@example.com'),
+    buttonLabel: z.string().default('Subscribe'),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-newsletter ts-glass">
+      <div className="ts-newsletter__copy">
+        {props.eyebrow && <p className="ts-hero__eyebrow">{props.eyebrow}</p>}
+        <h2>{props.heading}</h2>
+        {props.subheading && <p className="ts-muted">{props.subheading}</p>}
+      </div>
+      <form className="ts-newsletter__form" action="#subscribed">
+        <input type="email" required placeholder={props.placeholder} aria-label="Email address" />
+        <button type="submit" className="ts-button">{props.buttonLabel}</button>
+      </form>
+    </section>
+  ),
+});
+
+export const mediaSpotlight = defineComponent({
+  label: 'Media spotlight',
+  description: 'Split visual spotlight with image, headline, copy, and CTA.',
+  props: z.object({
+    eyebrow: z.string().optional(),
+    heading: z.string().min(1),
+    body: z.string().min(1),
+    imageUrl: z.string().optional(),
+    ctaLabel: z.string().optional(),
+    ctaHref: z.string().optional(),
+  }),
+  data: [],
+  render: ({ props }) => (
+    <section className="ts-section ts-spotlight ts-glass">
+      <div className="ts-spotlight__copy">
+        {props.eyebrow && <p className="ts-hero__eyebrow">{props.eyebrow}</p>}
+        <h2>{props.heading}</h2>
+        <p>{props.body}</p>
+        {props.ctaLabel && props.ctaHref && (
+          <a href={props.ctaHref} className="ts-button">{props.ctaLabel}</a>
+        )}
+      </div>
+      <div className="ts-spotlight__media">
+        {props.imageUrl ? (
+          <img src={props.imageUrl} alt={props.heading} />
+        ) : (
+          <div className="ts-spotlight__placeholder">Visual Spotlight</div>
+        )}
+      </div>
     </section>
   ),
 });

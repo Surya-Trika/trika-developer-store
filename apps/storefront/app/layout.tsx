@@ -1,4 +1,5 @@
 import './global.css';
+import { UiEffects } from './ui-effects';
 
 export const metadata = {
   title: 'Trika Developer Store',
@@ -8,7 +9,10 @@ export const metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        <UiEffects />
+        {children}
+      </body>
     </html>
   );
 }

@@ -4,6 +4,11 @@ import { providersFor, type ProviderChoice } from '@trika/ai';
 import type { Section, SitePurpose, Template, Theme } from '@trika/page-schema';
 
 export const DRIBBBLE_UI_REFERENCE_URL = 'https://dribbble.com/tags/ui';
+export const DESIGN_SYSTEM_REFERENCES = [
+  'https://ui.shadcn.com/docs/ai-elements',
+  'https://ui.aceternity.com/components',
+  DRIBBBLE_UI_REFERENCE_URL,
+];
 
 /** Text props the AI may rewrite. Everything else (structure, data bindings) stays from the template. */
 const TEXT_KEYS = ['logo', 'text', 'eyebrow', 'heading', 'subheading', 'ctaLabel', 'body', 'addToCartLabel', 'checkoutLabel', 'note'] as const;

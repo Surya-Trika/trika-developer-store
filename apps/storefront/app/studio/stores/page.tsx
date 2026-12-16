@@ -6,6 +6,7 @@ import { isBuiltInDemoStore, listStores } from '../../../lib/stores';
 import { signOutAction } from '../../login/actions';
 import { BackButton } from '../back-button';
 import { DeleteStoreButton } from './delete-store-button';
+import { RenameStoreForm } from './rename-store-form';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your Stores | Trika Developer Store' };
@@ -14,7 +15,7 @@ export default async function StudioStoresPage() {
   const user = await getSessionUser();
   if (!user) redirect('/login');
 
-  const stores = await listStores();
+  const stores = (await listStores()).filter((s) => !isBuiltInDemoStore(s.id));
 
   return (
     <div className="st">
@@ -40,29 +41,36 @@ export default async function StudioStoresPage() {
           <Link href="/studio" className="st-submit">+ Create new store</Link>
         </div>
 
-        <table>
-          <thead>
-            <tr><th>Store</th><th>Purpose</th><th>Platform</th><th>Template</th><th>Pages</th><th /></tr>
-          </thead>
-          <tbody>
-            {stores.map((s) => (
-              <tr key={s.id}>
-                <td><strong>{s.name}</strong><br /><code>{s.id}</code></td>
-                <td>{s.purpose}</td>
-                <td>{s.stack.adapter}</td>
-                <td>{s.templateId.replace('fashion-', '')}</td>
-                <td>{s.pages.length + s.contentPages.length - (s.pages.includes('content') ? 1 : 0)}</td>
-                <td className="st-stores__actions">
-                  <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
-                  <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
-                  <a href={`/api/stores/${s.id}/download`} download>Download code</a>
-                  {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
-                  {!isBuiltInDemoStore(s.id) && <DeleteStoreButton storeId={s.id} storeName={s.name} />}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {stores.length === 0 ? (
+          <div className="st-step" style={{ alignItems: 'flex-start' }}>
+            <p className="st-stores__sub">You haven&apos;t created any stores yet.</p>
+            <Link href="/studio" className="st-submit">Launch Store Wizard →</Link>
+          </div>
+        ) : (
+          <table>
+            <thead>
+              <tr><th>Store</th><th>Purpose</th><th>Platform</th><th>Template</th><th>Pages</th><th /></tr>
+            </thead>
+            <tbody>
+              {stores.map((s) => (
+                <tr key={s.id}>
+                  <td><RenameStoreForm storeId={s.id} storeName={s.name} /><code>{s.id}</code></td>
+                  <td>{s.purpose}</td>
+                  <td>{s.stack.adapter}</td>
+                  <td>{s.templateId.replace('fashion-', '')}</td>
+                  <td>{s.pages.length + s.contentPages.length - (s.pages.includes('content') ? 1 : 0)}</td>
+                  <td className="st-stores__actions">
+                    <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
+                    <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
+                    <a href={`/api/stores/${s.id}/download`} download>Download code</a>
+                    {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
+                    <DeleteStoreButton storeId={s.id} storeName={s.name} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </section>
     </div>
   );

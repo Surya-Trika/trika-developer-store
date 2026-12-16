@@ -5,7 +5,7 @@ export const fashionAtelier: Template = {
   id: 'fashion-atelier',
   name: 'Atelier',
   description: 'Editorial and minimal. Large imagery, serif headings, filters in a sidebar.',
-  purposes: ['fashion', 'electronics', 'grocery', 'b2b', 'general'],
+  purposes: ['fashion'],
   theme: { primary: '#1f1d1b', accent: '#b5838d', background: '#faf7f2', text: '#1f1d1b', font: 'serif', radius: 2 },
   chrome: {
     header: [

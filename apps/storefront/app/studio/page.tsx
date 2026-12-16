@@ -5,7 +5,7 @@ import type { SitePurpose } from '@trika/page-schema';
 import { templates } from '@trika/templates';
 import { getSessionUser } from '../../lib/auth';
 import { getUserSelection } from '../../lib/db';
-import { listStores } from '../../lib/stores';
+import { isBuiltInDemoStore, listStores } from '../../lib/stores';
 import { stackOptions } from '../../lib/studio/create-store';
 import { signOutAction } from '../login/actions';
 import { BackButton } from './back-button';
@@ -19,6 +19,7 @@ const PURPOSES: { id: SitePurpose; label: string; note: string }[] = [
   { id: 'electronics', label: 'Electronics', note: 'Gadgets, audio, computers' },
   { id: 'grocery', label: 'Grocery', note: 'Fresh food, pantry, drinks' },
   { id: 'b2b', label: 'B2B', note: 'Wholesale, bulk, trade' },
+  { id: 'general', label: 'General', note: 'Multi-category, flagship, lifestyle' },
 ];
 
 export default async function StudioPage() {
@@ -26,14 +27,16 @@ export default async function StudioPage() {
   if (!user) redirect('/login');
 
   const withTemplates = new Set(templates.flatMap((t) => t.purposes));
-  const [savedSelection, stores] = await Promise.all([
+  const [savedSelection, allStores] = await Promise.all([
     getUserSelection(user.email).catch(() => null),
     listStores(),
   ]);
+  const stores = allStores.filter((s) => !isBuiltInDemoStore(s.id));
   const cards: TemplateCard[] = templates.map((t) => ({
     id: t.id,
     name: t.name,
     description: t.description,
+    purposes: t.purposes,
     pageCount: t.pages.length,
     theme: t.theme,
   }));

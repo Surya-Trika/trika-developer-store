@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { DataBindingSchema, ThemeSchema, type Section } from '@trika/page-schema';
 import { ADDABLE, propsFromForm } from '../../../../lib/builder/fields';
 import { discardDraft, getDraft, publishDraft, rollback, saveDraft, type SiteDraft } from '../../../../lib/site-store';
-import { getStore } from '../../../../lib/stores';
+import { getStore, renameStore } from '../../../../lib/stores';
 
 /** The section list a page key points at: "header", "footer" or a page id. */
 function sectionsOf(draft: SiteDraft, pageKey: string): Section[] {
@@ -91,6 +91,11 @@ export async function updateSectionAction(form: FormData) {
 }
 
 export async function updateThemeAction(form: FormData) {
+  const storeId = String(form.get('storeId'));
+  const siteName = String(form.get('siteName') ?? '').trim();
+  if (siteName.length >= 2) {
+    await renameStore(storeId, siteName);
+  }
   await edit(form, (draft) => {
     const theme = ThemeSchema.safeParse({
       primary: form.get('primary'),
@@ -102,7 +107,20 @@ export async function updateThemeAction(form: FormData) {
     });
     if (!theme.success) throw new Error(`Theme: ${theme.error.issues[0]?.message ?? 'invalid'}`);
     draft.theme = theme.data;
-  }, 'Theme saved to draft');
+
+    const logo = String(form.get('logo') ?? '').trim();
+    const logoUrl = String(form.get('logoUrl') ?? '').trim();
+    const header = draft.chrome.header.find((s) => s.component === 'site-header');
+    if (header) {
+      if (logo || siteName) header.props['logo'] = (logo || siteName).toUpperCase().slice(0, 24);
+      if (logoUrl) header.props['logoUrl'] = logoUrl;
+      else delete header.props['logoUrl'];
+    }
+    const footer = draft.chrome.footer.find((s) => s.component === 'site-footer');
+    if (footer && siteName && typeof footer.props['note'] === 'string' && footer.props['note'].startsWith('©')) {
+      footer.props['note'] = `© ${siteName}`;
+    }
+  }, 'Brand & theme saved to draft');
 }
 
 export async function publishAction(form: FormData) {

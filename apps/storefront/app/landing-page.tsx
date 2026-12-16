@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { UserSession } from '../lib/auth';
+import { LandingShowcase } from './landing-showcase';
 
 interface Props {
   user: UserSession | null;
@@ -9,6 +10,12 @@ interface Props {
 export function LandingPage({ user, storeCount }: Props) {
   return (
     <div className="lp">
+      <div className="lp-aura" aria-hidden="true">
+        <span className="lp-aura__orb lp-aura__orb--one" />
+        <span className="lp-aura__orb lp-aura__orb--two" />
+        <span className="lp-aura__orb lp-aura__orb--three" />
+      </div>
+
       <header className="lp-nav">
         <div className="lp-nav__inner">
           <Link href="/" className="lp-brand">
@@ -36,7 +43,7 @@ export function LandingPage({ user, storeCount }: Props) {
         <h1>Launch a production storefront in minutes, on any commerce stack.</h1>
         <p className="lp-hero__lead">
           Trika Technologies Developer Store lets you connect VTEX, Kibo, or our built-in catalog. Our guided Studio
-          wizard and Dribbble-inspired AI Design Engine craft your brand copy, colour system, and pages — ready to edit
+          wizard and AI Design Engine craft your brand copy, colour system, and pages — ready to edit
           live and publish instantly.
         </p>
         <div className="lp-hero__actions">
@@ -52,6 +59,8 @@ export function LandingPage({ user, storeCount }: Props) {
             </>
           )}
         </div>
+
+        <LandingShowcase />
       </section>
 
       <section id="features" className="lp-section">

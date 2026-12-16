@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { PageRenderer, type RenderContext } from '@trika/components';
 import { getSessionUser } from '../../lib/auth';
-import { adapterFor, listStores } from '../../lib/stores';
+import { adapterFor, isBuiltInDemoStore, listStores } from '../../lib/stores';
 import { currentCartId, currentStore } from '../../lib/request';
 import { getSiteForRequest } from '../../lib/site-store';
 import { matchRoute, resolveSections } from '../../lib/resolve';
@@ -41,13 +42,17 @@ export default async function StorePage({ params, searchParams }: Props) {
   // Plain "/" without "?store=" always renders the Trika Technologies Developer Store homepage.
   if (slug.length === 0 && !query['store']) {
     const [user, stores] = await Promise.all([getSessionUser(), listStores()]);
-    return <LandingPage user={user} storeCount={stores.length} />;
+    const userStores = stores.filter((s) => !isBuiltInDemoStore(s.id));
+    return <LandingPage user={user} storeCount={userStores.length} />;
   }
 
   const store = await currentStore();
   if (!store) redirect('/');
 
-  const preview = query['preview'] === 'draft';
+  const previewCookie = (await cookies()).get('preview_store')?.value;
+  const preview =
+    query['preview'] === 'draft' ||
+    (query['preview'] !== 'live' && query['embed'] !== '1' && previewCookie === store.id);
   const site = await getSiteForRequest(store, preview);
   const match = matchRoute(slug, site, store);
   if (!match) notFound();
@@ -70,7 +75,7 @@ export default async function StorePage({ params, searchParams }: Props) {
     if (category) query['categoryName'] = category.name;
   }
 
-  const context: RenderContext = { storeName: store.name, path: `/${slug.join('/')}`, searchParams: query };
+  const context: RenderContext = { storeId: store.id, storeName: store.name, preview, path: `/${slug.join('/')}`, searchParams: query };
 
   return (
     <StoreShell store={store} site={site} adapter={adapter} match={match} context={context} cartId={cartId} preview={preview}>

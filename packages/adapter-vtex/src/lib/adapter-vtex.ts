@@ -40,7 +40,14 @@ interface VtexProduct {
   categoriesIds?: string[];
   items: VtexItem[];
 }
-interface VtexFacetValue { key: string; value: string; name: string; quantity: number }
+interface VtexFacetValue {
+  key: string;
+  value?: string;
+  name: string;
+  quantity: number;
+  /** Price-range facets carry a range instead of a value. */
+  range?: { from: number; to: number };
+}
 interface VtexFacet { key: string; name: string; hidden?: boolean; values: VtexFacetValue[] }
 interface VtexCategoryNode { id: number; name: string; url: string; children?: VtexCategoryNode[] }
 interface VtexOrderForm {
@@ -115,24 +122,28 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
     sale: 'discount:desc',
   };
 
-  /** Category slug -> its full URL path, e.g. "men-s" -> ["apparel---accessories", "men-s"]. */
-  let categoryPaths: Promise<Map<string, string[]>> | undefined;
-  function categoryPath(slug: string): Promise<string[]> {
-    categoryPaths ??= call<VtexCategoryNode[]>(`${base}/api/catalog_system/pub/category/tree/3`)
+  /** Category slug -> its full URL path and numeric id path, e.g. "men-s" -> { parts: [...], id: "12" }. */
+  let categoryMeta: Promise<Map<string, { parts: string[]; id: string }>> | undefined;
+  function getCategoryMetaMap(): Promise<Map<string, { parts: string[]; id: string }>> {
+    categoryMeta ??= call<VtexCategoryNode[]>(`${base}/api/catalog_system/pub/category/tree/3`)
       .then((tree) => {
-        const map = new Map<string, string[]>();
+        const map = new Map<string, { parts: string[]; id: string }>();
         const walk = (nodes: VtexCategoryNode[]) =>
           nodes.forEach((n) => {
             const parts = new URL(n.url, base).pathname.split('/').filter(Boolean);
             const last = parts[parts.length - 1];
-            if (last && !map.has(last)) map.set(last, parts);
+            if (last && !map.has(last)) map.set(last, { parts, id: String(n.id) });
             if (n.children?.length) walk(n.children);
           });
         walk(tree);
         return map;
       })
-      .catch(() => new Map<string, string[]>());
-    return categoryPaths.then((map) => map.get(slug) ?? [slug]);
+      .catch(() => new Map<string, { parts: string[]; id: string }>());
+    return categoryMeta;
+  }
+
+  function categoryPath(slug: string): Promise<string[]> {
+    return getCategoryMetaMap().then((map) => map.get(slug)?.parts ?? [slug]);
   }
 
   /** Builds the Intelligent Search facet path, e.g. "category-1/women/category-2/dresses/brand/nora". */
@@ -165,17 +176,37 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
     };
   }
 
-  async function flattenCategories(): Promise<Category[]> {
-    const tree = await call<VtexCategoryNode[]>(`${base}/api/catalog_system/pub/category/tree/3`);
-    const out: Category[] = [];
-    const walk = (nodes: VtexCategoryNode[], parentId?: string) =>
-      nodes.forEach((n) => {
-        const slug = new URL(n.url, base).pathname.split('/').filter(Boolean).pop() ?? String(n.id);
-        out.push({ id: String(n.id), slug, name: n.name, parentId });
-        if (n.children?.length) walk(n.children, String(n.id));
-      });
-    walk(tree);
-    return out;
+  let cachedCategories: Promise<Category[]> | undefined;
+  function flattenCategories(): Promise<Category[]> {
+    cachedCategories ??= (async () => {
+      const tree = await call<VtexCategoryNode[]>(`${base}/api/catalog_system/pub/category/tree/3`);
+      const out: Category[] = [];
+      const walk = (nodes: VtexCategoryNode[], parentId?: string) =>
+        nodes.forEach((n) => {
+          const slug = new URL(n.url, base).pathname.split('/').filter(Boolean).pop() ?? String(n.id);
+          out.push({ id: String(n.id), slug, name: n.name, parentId });
+          if (n.children?.length) walk(n.children, String(n.id));
+        });
+      walk(tree);
+
+      const topLevel = out.filter((c) => !c.parentId && c.name.trim().length > 1).slice(0, 10);
+      const checks = await Promise.all(
+        topLevel.map(async (c) => {
+          try {
+            const items = await call<VtexProduct[]>(
+              `${base}/api/catalog_system/pub/products/search?fq=C:/${encodeURIComponent(c.id)}/&_from=0&_to=0&sc=${salesChannel}`,
+            );
+            return items.length > 0 ? c.id : null;
+          } catch {
+            return c.id;
+          }
+        }),
+      );
+      const workingIds = new Set(checks.filter((id): id is string => Boolean(id)));
+      if (workingIds.size === 0) return out;
+      return out.filter((c) => (c.parentId ? workingIds.has(c.parentId) : workingIds.has(c.id)));
+    })();
+    return cachedCategories;
   }
 
   const setQuantity = async (cartId: string, lineId: string, quantity: number) =>
@@ -208,21 +239,75 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
       const sort = (q.sort && SORTS[q.sort]) || collectionSort;
       if (sort) params.set('sort', sort);
       const path = await facetPath(q);
+      const pathSuffix = path ? `/${path}` : '';
 
-      const [result, facetRes] = await Promise.all([
-        call<{ products: VtexProduct[]; recordsFiltered: number }>(`${search}/product_search/${path}?${params}`),
-        call<{ facets: VtexFacet[] }>(`${search}/facets/${path}?${params}`).catch(() => ({ facets: [] })),
-      ]);
+      try {
+        const [result, facetRes] = await Promise.all([
+          call<{ products: VtexProduct[]; recordsFiltered: number }>(`${search}/product_search${pathSuffix}?${params}`),
+          call<{ facets: VtexFacet[] }>(`${search}/facets${pathSuffix}?${params}`).catch(() => ({ facets: [] })),
+        ]);
 
-      const facets: Facet[] = facetRes.facets
-        .filter((f) => !f.hidden)
-        .map((f) => ({
-          key: f.key,
-          label: f.name,
-          values: f.values.map((v) => ({ value: v.value, label: v.name, count: v.quantity })),
-        }));
+        if (result.products.length > 0) {
+          const facets: Facet[] = facetRes.facets
+            .filter((f) => !f.hidden)
+            .map((f) => ({
+              key: f.key,
+              label: f.name,
+              values: f.values
+                .map((v) => ({
+                  value: v.value ?? (v.range ? `${v.range.from}:${v.range.to}` : ''),
+                  label: v.name || (v.range ? `${v.range.from} – ${v.range.to}` : ''),
+                  count: v.quantity,
+                }))
+                .filter((v) => v.value !== ''),
+            }));
 
-      return { items: result.products.map(mapProduct), total: result.recordsFiltered, page, pageSize, facets };
+          // VTEX recomputes price ranges once one is applied, so the selected range can drop out of
+          // the list; keep every selected value listed so it shows as active and can be cleared.
+          for (const [key, selected] of Object.entries(q.filters ?? {})) {
+            const facet = facets.find((f) => f.key === key);
+            if (!facet) continue;
+            for (const value of selected) {
+              if (facet.values.some((v) => v.value === value)) continue;
+              const [from, to] = value.split(':');
+              const label = key === 'price' && to !== undefined ? `${from} – ${to}` : value;
+              facet.values.unshift({ value, label, count: result.recordsFiltered });
+            }
+          }
+
+          return { items: result.products.map(mapProduct), total: result.recordsFiltered, page, pageSize, facets };
+        }
+      } catch {
+        // Fall through to Catalog System search below.
+      }
+
+      // Fallback for VTEX accounts without Intelligent Search indexed or matching locale.
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+      const legacy = new URLSearchParams({ _from: String(from), _to: String(to), sc: salesChannel });
+      if (q.text) legacy.set('ft', q.text);
+      if (q.categorySlug) {
+        const meta = (await getCategoryMetaMap()).get(q.categorySlug);
+        if (meta?.id) legacy.set('fq', `C:/${meta.id}/`);
+        else legacy.set('ft', q.categorySlug);
+      }
+      if (q.collection && /^\d+$/.test(q.collection)) {
+        legacy.append('fq', `productClusterIds:${q.collection}`);
+      }
+      const legacySortMap: Record<string, string> = {
+        'price-asc': 'OrderByPriceASC',
+        'price-desc': 'OrderByPriceDESC',
+        'name-asc': 'OrderByNameASC',
+        newest: 'OrderByReleaseDateDESC',
+        'release:desc': 'OrderByReleaseDateDESC',
+        'orders:desc': 'OrderByTopSaleDESC',
+        'discount:desc': 'OrderByBestDiscountDESC',
+      };
+      const legacySort = (q.sort && legacySortMap[q.sort]) || (sort && legacySortMap[sort]);
+      if (legacySort) legacy.set('O', legacySort);
+
+      const items = await call<VtexProduct[]>(`${base}/api/catalog_system/pub/products/search?${legacy}`);
+      return { items: items.map(mapProduct), total: items.length, page, pageSize, facets: [] };
     },
 
     listCategories: flattenCategories,

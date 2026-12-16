@@ -6,8 +6,10 @@ export function ProductCard({ product }: { product: Product }) {
     <a className="ts-card" href={`/p/${product.slug}`}>
       <div className="ts-card__media">
         {image ? <img src={image.url} alt={image.alt} loading="lazy" /> : <div className="ts-card__placeholder" />}
+        <span className="ts-card__glare" aria-hidden="true" />
         {!product.inStock && <span className="ts-badge">Sold out</span>}
         {product.inStock && product.listPrice && <span className="ts-badge ts-badge--sale">Sale</span>}
+        <span className="ts-card__quick" aria-hidden="true">Explore →</span>
       </div>
       <div className="ts-card__body">
         {product.brand && <span className="ts-card__brand">{product.brand}</span>}

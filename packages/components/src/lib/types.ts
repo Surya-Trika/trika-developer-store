@@ -13,7 +13,9 @@ export type SectionData =
 
 /** Request details a component may need (current path, query string). */
 export interface RenderContext {
+  storeId?: string;
   storeName: string;
+  preview?: boolean;
   path: string;
   searchParams: Record<string, string | undefined>;
 }

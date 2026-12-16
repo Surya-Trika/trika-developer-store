@@ -30,6 +30,8 @@ const LABELS: Record<string, string> = {
   showSort: 'Show sorting',
   showSearch: 'Show search',
   showDescription: 'Show description',
+  logo: 'Logo wordmark',
+  logoUrl: 'Logo image URL',
 };
 
 /** A readable label for a prop key, e.g. "ctaHref" -> "Button link". */
@@ -95,6 +97,67 @@ export function propsFromForm(component: string, form: FormData): { props?: Reco
 /** Sections a merchant can add from the builder, with starting content. */
 export const ADDABLE: Record<string, Pick<Section, 'props' | 'data'>> = {
   hero: { props: { heading: 'New heading', subheading: 'Add a short line here.', ctaLabel: 'Shop now', ctaHref: '/', align: 'left', tone: 'primary' } },
+  'bento-grid': {
+    props: {
+      heading: 'Designed for modern commerce',
+      subheading: 'Crafted details across every collection.',
+      items: [
+        { badge: 'Signature', title: 'Curated flagship collection', description: 'Built with durable materials and timeless proportions.' },
+        { badge: 'Express', title: '24h dispatch', description: 'Tracked shipping worldwide.' },
+        { badge: 'Quality', title: 'Verified craft', description: 'Inspected before every shipment.' },
+        { badge: 'Care', title: '30-day returns', description: 'Simple, no-hassle exchanges.' },
+      ],
+    },
+  },
+  'feature-strip': {
+    props: {
+      heading: 'The storefront promise',
+      items: [
+        { badge: '01', title: 'Fast delivery', description: 'Same-day dispatch on orders before 4pm.' },
+        { badge: '02', title: 'Secure checkout', description: 'Encrypted payments & instant confirmation.' },
+        { badge: '03', title: 'Easy returns', description: '30-day return window on every order.' },
+        { badge: '04', title: '24/7 support', description: 'Real specialists ready to help.' },
+      ],
+    },
+  },
+  testimonials: {
+    props: {
+      heading: 'What our customers say',
+      items: [
+        { quote: 'Remarkable quality and arrived faster than expected.', author: 'Aarav M.', role: 'Verified buyer', rating: 5 },
+        { quote: 'Clean design, effortless checkout, and great packaging.', author: 'Priya S.', role: 'Repeat customer', rating: 5 },
+        { quote: 'My go-to store whenever I need something reliable.', author: 'Daniel K.', role: 'Verified buyer', rating: 5 },
+      ],
+    },
+  },
+  'stats-band': {
+    props: {
+      items: [
+        { value: '50K+', label: 'Happy customers', note: 'Across 30+ countries' },
+        { value: '4.9★', label: 'Average rating', note: 'From verified reviews' },
+        { value: '24h', label: 'Fast dispatch', note: 'On in-stock items' },
+        { value: '100%', label: 'Authentic', note: 'Quality guaranteed' },
+      ],
+    },
+  },
+  'media-spotlight': {
+    props: {
+      eyebrow: 'Spotlight',
+      heading: 'Crafted for everyday performance',
+      body: 'Explore our newest release, combining clean geometry with durable finishes.',
+      ctaLabel: 'Explore collection',
+      ctaHref: '/search?q=',
+    },
+  },
+  'newsletter-box': {
+    props: {
+      eyebrow: 'Community',
+      heading: 'Get early access to drops & offers',
+      subheading: 'No spam—only new arrivals and curated releases.',
+      placeholder: 'you@example.com',
+      buttonLabel: 'Subscribe',
+    },
+  },
   'product-grid': { props: { heading: 'Featured products', columns: 4 }, data: { source: 'collection', value: 'new', limit: 4 } },
   'category-tiles': { props: { heading: 'Shop by category' }, data: { source: 'categories' } },
   'promo-banner': { props: { heading: 'New offer', text: 'Describe the offer.', ctaLabel: 'Shop now', ctaHref: '/' } },

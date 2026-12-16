@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { SectionList, type RenderContext } from '@trika/components';
 import type { SiteVersion, StoreConfig, Theme } from '@trika/page-schema';
+import { getSessionUser } from '../lib/auth';
 import { resolveSections, type RouteMatch } from '../lib/resolve';
 import { adapters } from '../lib/stores';
 import { connectStoreAction } from './studio/[storeId]/actions';
@@ -31,15 +32,18 @@ interface ShellProps {
 
 /** The store's theme, header and footer around any page, including checkout and order pages. */
 export async function StoreShell({ store, site, adapter, match, context, cartId, preview, children }: ShellProps) {
-  const [header, footer] = await Promise.all([
+  const isEmbed = context.searchParams?.['embed'] === '1';
+  const [header, footer, sessionUser] = await Promise.all([
     resolveSections(site.chrome.header, adapter, match, context.searchParams, cartId),
     resolveSections(site.chrome.footer, adapter, match, context.searchParams, cartId),
+    !isEmbed ? getSessionUser() : Promise.resolve(null),
   ]);
+  const showEditorBar = !isEmbed && (preview || Boolean(sessionUser));
   return (
     <div className="ts-site" style={themeStyle(site.theme)} data-store={store.id} data-site-version={site.version}>
-      {preview && context.searchParams?.['embed'] !== '1' && (
+      {showEditorBar && (
         <div className="ts-preview-bar">
-          Preview of unpublished changes ·{' '}
+          {preview ? 'Preview of unpublished changes' : `Live store (${store.name})`} ·{' '}
           <a href={`/studio/${store.id}/edit`} target="_top">Back to the editor</a>
         </div>
       )}

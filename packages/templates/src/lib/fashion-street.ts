@@ -5,7 +5,7 @@ export const fashionStreet: Template = {
   id: 'fashion-street',
   name: 'Street',
   description: 'Bold and high-contrast. Centered hero, bright accent colour, full-width listings.',
-  purposes: ['fashion', 'electronics', 'grocery', 'b2b', 'general'],
+  purposes: ['fashion'],
   theme: { primary: '#111111', accent: '#e63946', background: '#ffffff', text: '#111111', font: 'sans', radius: 12 },
   chrome: {
     header: [
@@ -14,13 +14,10 @@ export const fashionStreet: Template = {
         component: 'site-header',
         props: {
           logo: 'STREET',
-          links: [
-            { label: 'Men', href: '/c/men' },
-            { label: 'Women', href: '/c/women' },
-            { label: 'Accessories', href: '/c/accessories' },
-          ],
+          links: [],
           showSearch: true,
         },
+        data: { source: 'categories' },
         slot: 'main',
       },
     ],

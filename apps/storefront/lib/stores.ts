@@ -100,6 +100,47 @@ export async function deleteStore(storeId: string): Promise<boolean> {
   return removed;
 }
 
+export async function renameStore(storeId: string, newName: string): Promise<boolean> {
+  const name = newName.trim().slice(0, 40);
+  if (name.length < 2 || DEMO_IDS.has(storeId)) return false;
+  const store = await getStore(storeId);
+  if (!store) return false;
+
+  const updated: StoreConfig = { ...store, name };
+  await upsertDbStore(updated).catch((err) => console.error('upsertDbStore failed:', err));
+  for (const file of [LOCAL_STORES_FILE, DEMO_STORES_FILE]) {
+    const entries = await readJsonArray(file);
+    const idx = entries.findIndex((e) => (e as { id?: string })?.id === storeId);
+    if (idx >= 0) {
+      entries[idx] = { ...(entries[idx] as object), name };
+      await writeFile(file, `${JSON.stringify(entries, null, 2)}\n`);
+    }
+  }
+  const siteDir = path.join(process.cwd(), 'data', 'sites', storeId.replace(/[^a-z0-9-]/g, ''));
+  try {
+    const { readdir } = await import('node:fs/promises');
+    const files = await readdir(siteDir);
+    for (const f of files.filter((x) => x === 'draft.json' || /^v\d+\.json$/.test(x))) {
+      const p = path.join(siteDir, f);
+      const doc = JSON.parse(await readFile(p, 'utf8')) as {
+        chrome?: { header?: { component: string; props: Record<string, unknown> }[]; footer?: { component: string; props: Record<string, unknown> }[] };
+      };
+      const hdr = doc.chrome?.header?.find((s) => s.component === 'site-header');
+      if (hdr && typeof hdr.props['logo'] === 'string' && hdr.props['logo'].toUpperCase() === store.name.toUpperCase().slice(0, 24)) {
+        hdr.props['logo'] = name.toUpperCase().slice(0, 24);
+      }
+      const ftr = doc.chrome?.footer?.find((s) => s.component === 'site-footer');
+      if (ftr && typeof ftr.props['note'] === 'string' && ftr.props['note'].startsWith('©')) {
+        ftr.props['note'] = `© ${name}`;
+      }
+      await writeFile(p, `${JSON.stringify(doc, null, 2)}\n`);
+    }
+  } catch {
+    // Site files may not exist yet.
+  }
+  return true;
+}
+
 export async function markStoreConnected(storeId: string): Promise<void> {
   const store = await getStore(storeId);
   if (!store) return;

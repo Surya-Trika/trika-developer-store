@@ -1,12 +1,16 @@
 import type { ComponentDefinition } from './types';
 import {
   announcementBar,
+  bentoGrid,
   cartView,
-  contactDetails,
-  faqList,
   categoryTiles,
+  contactDetails,
   facetFilters,
+  faqList,
+  featureStrip,
   hero,
+  mediaSpotlight,
+  newsletterBox,
   productDetail,
   productGrid,
   productListing,
@@ -14,6 +18,8 @@ import {
   richText,
   siteFooter,
   siteHeader,
+  statsBand,
+  testimonials,
 } from './sections';
 
 /**
@@ -35,4 +41,10 @@ export const componentRegistry: Record<string, ComponentDefinition> = {
   'site-footer': siteFooter,
   'contact-details': contactDetails,
   'faq-list': faqList,
+  'bento-grid': bentoGrid,
+  'feature-strip': featureStrip,
+  testimonials,
+  'stats-band': statsBand,
+  'newsletter-box': newsletterBox,
+  'media-spotlight': mediaSpotlight,
 } as Record<string, ComponentDefinition>;

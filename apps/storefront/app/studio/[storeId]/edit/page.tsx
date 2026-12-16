@@ -102,7 +102,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           <h3>Site</h3>
           <Link href={editUrl({ page: 'header' })} className={pageKey === 'header' ? 'is-active' : ''}>Header</Link>
           <Link href={editUrl({ page: 'footer' })} className={pageKey === 'footer' ? 'is-active' : ''}>Footer</Link>
-          <Link href={editUrl({ page: 'theme' })} className={pageKey === 'theme' ? 'is-active' : ''}>Colours and font</Link>
+          <Link href={editUrl({ page: 'theme' })} className={pageKey === 'theme' ? 'is-active' : ''}>Brand, colours &amp; font</Link>
           <h3>Versions</h3>
           <ul className="st-versions">
             {versions.map((v) => (
@@ -119,26 +119,45 @@ export default async function BuilderPage({ params, searchParams }: Props) {
         </nav>
 
         <section className="st-builder__main">
-          {pageKey === 'theme' ? (
-            <form action={updateThemeAction} className="st-panel">
-              {hidden()}
-              <h2>Colours and font</h2>
-              <div className="st-theme-grid">
-                {(['primary', 'accent', 'background', 'text'] as const).map((k) => (
-                  <label key={k} className="st-field">{label(k)}<input type="color" name={k} defaultValue={draft.theme[k]} /></label>
-                ))}
+          {pageKey === 'theme' ? (() => {
+            const headerSection = draft.chrome.header.find((s) => s.component === 'site-header');
+            const currentLogo = typeof headerSection?.props['logo'] === 'string' ? headerSection.props['logo'] : store.name;
+            const currentLogoUrl = typeof headerSection?.props['logoUrl'] === 'string' ? headerSection.props['logoUrl'] : '';
+            return (
+              <form action={updateThemeAction} className="st-panel">
+                {hidden()}
+                <h2>Brand, colours &amp; font</h2>
                 <label className="st-field">
-                  Font
-                  <select name="font" defaultValue={draft.theme.font}>
-                    <option value="sans">Sans serif</option>
-                    <option value="serif">Serif</option>
-                  </select>
+                  Site name
+                  <input name="siteName" type="text" required minLength={2} maxLength={40} defaultValue={store.name} />
                 </label>
-                <label className="st-field">Corner radius (px)<input type="number" name="radius" min={0} max={24} defaultValue={draft.theme.radius} /></label>
-              </div>
-              <button className="st-submit" type="submit">Save to draft</button>
-            </form>
-          ) : (
+                <div className="st-theme-grid">
+                  <label className="st-field">
+                    Logo wordmark
+                    <input name="logo" type="text" maxLength={24} defaultValue={currentLogo} />
+                  </label>
+                  <label className="st-field">
+                    Logo image URL
+                    <input name="logoUrl" type="text" defaultValue={currentLogoUrl} placeholder="https://... (optional)" />
+                  </label>
+                </div>
+                <div className="st-theme-grid">
+                  {(['primary', 'accent', 'background', 'text'] as const).map((k) => (
+                    <label key={k} className="st-field">{label(k)}<input type="color" name={k} defaultValue={draft.theme[k]} /></label>
+                  ))}
+                  <label className="st-field">
+                    Font
+                    <select name="font" defaultValue={draft.theme.font}>
+                      <option value="sans">Sans serif</option>
+                      <option value="serif">Serif</option>
+                    </select>
+                  </label>
+                  <label className="st-field">Corner radius (px)<input type="number" name="radius" min={0} max={24} defaultValue={draft.theme.radius} /></label>
+                </div>
+                <button className="st-submit" type="submit">Save to draft</button>
+              </form>
+            );
+          })() : (
             <>
               <div className="st-panel">
                 <h2>{pageKey === 'header' ? 'Header' : pageKey === 'footer' ? 'Footer' : page?.title} sections</h2>

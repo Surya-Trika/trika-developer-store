@@ -9,6 +9,7 @@ export interface TemplateCard {
   id: string;
   name: string;
   description: string;
+  purposes: string[];
   pageCount: number;
   theme: { primary: string; accent: string; background: string; text: string; font: string; radius: number };
 }
@@ -77,6 +78,7 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
   const hasSaved = Boolean(initialValues && Object.keys(initialValues).length > 0);
   const [step, setStep] = useState(() => {
     if (state.error && /vtex|kibo|platform|package/i.test(state.error)) return 2;
+    if (state.error && /template/i.test(state.error)) return 4;
     if (state.error && /brand/i.test(state.error)) return 0;
     if (state.error && /payment/i.test(state.error)) return 6;
     return 0;
@@ -84,7 +86,26 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
   const [maxStep, setMaxStep] = useState(hasSaved ? STEPS.length - 1 : 0);
   const [stepError, setStepError] = useState<string | null>(null);
   const v = Object.keys(state.values).length > 0 ? state.values : (initialValues ?? {});
+  const [selectedPurpose, setSelectedPurpose] = useState(() =>
+    typeof v['purpose'] === 'string' ? v['purpose'] : 'fashion',
+  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState(() => {
+    const savedId = typeof v['templateId'] === 'string' ? v['templateId'] : 'auto';
+    if (savedId === 'auto') return 'auto';
+    const initPurpose = typeof v['purpose'] === 'string' ? v['purpose'] : 'fashion';
+    const valid = templates.some((t) => t.id === savedId && t.purposes.includes(initPurpose));
+    return valid ? savedId : 'auto';
+  });
   const [logoUrl, setLogoUrl] = useState(() => (typeof v['logoUrl'] === 'string' ? v['logoUrl'] : ''));
+  const matchingTemplates = templates.filter((t) => t.purposes.includes(selectedPurpose));
+
+  function handlePurposeChange(nextPurpose: string) {
+    setSelectedPurpose(nextPurpose);
+    if (selectedTemplateId !== 'auto') {
+      const stillValid = templates.some((t) => t.id === selectedTemplateId && t.purposes.includes(nextPurpose));
+      if (!stillValid) setSelectedTemplateId('auto');
+    }
+  }
   const formRef = useRef<HTMLFormElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -195,6 +216,9 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
           );
         })}
       </nav>
+      <div className="st-progress" role="progressbar" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={STEPS.length} aria-label="Wizard progress">
+        <div className="st-progress__fill" style={{ width: `${Math.round(((step + 1) / STEPS.length) * 100)}%` }} />
+      </div>
 
       {hasSaved && (
         <p className="st-notice" role="status">
@@ -250,7 +274,7 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
 
       <fieldset className={`st-step ${step === 1 ? '' : 'is-hidden'}`}>
         <legend><span>2</span> What is the site for?</legend>
-        <div className="st-cards st-cards--4">
+        <div className="st-cards st-cards--5">
           {purposes.map((p) => (
             <label key={p.id} className={`st-card ${p.enabled ? '' : 'is-disabled'}`}>
               <input
@@ -260,6 +284,7 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
                 defaultChecked={one('purpose', 'fashion') === p.id}
                 disabled={!p.enabled}
                 required
+                onChange={() => handlePurposeChange(p.id)}
               />
               <strong>{p.label}</strong>
               <small>{p.note}</small>
@@ -372,7 +397,8 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
               type="radio"
               name="templateId"
               value="auto"
-              defaultChecked={one('templateId', 'auto') === 'auto'}
+              checked={selectedTemplateId === 'auto'}
+              onChange={() => setSelectedTemplateId('auto')}
               required
             />
             <div className="st-template__preview" style={{ background: '#0f172a', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
@@ -387,13 +413,14 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
             <strong>AI Design Engine</strong>
             <small>Picks the best template &amp; UI style using dribbble.com/tags/ui inspiration</small>
           </label>
-          {templates.map((t) => (
+          {matchingTemplates.map((t) => (
             <label key={t.id} className="st-card st-template">
               <input
                 type="radio"
                 name="templateId"
                 value={t.id}
-                defaultChecked={one('templateId', 'auto') === t.id}
+                checked={selectedTemplateId === t.id}
+                onChange={() => setSelectedTemplateId(t.id)}
                 required
               />
               <div className="st-template__preview" style={{ background: t.theme.background, color: t.theme.text, fontFamily: t.theme.font === 'serif' ? 'Georgia, serif' : 'system-ui, sans-serif' }}>
@@ -404,6 +431,12 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
                     <span key={n} style={{ background: n === 1 ? t.theme.accent : `${t.theme.primary}22`, borderRadius: t.theme.radius }} />
                   ))}
                 </div>
+              </div>
+              <div className="st-template__meta">
+                <span className="st-swatch" style={{ background: t.theme.primary }} title={`Primary ${t.theme.primary}`} />
+                <span className="st-swatch" style={{ background: t.theme.accent }} title={`Accent ${t.theme.accent}`} />
+                <span className="st-meta-pill">{t.theme.font}</span>
+                <span className="st-meta-pill">{t.pageCount} pages</span>
               </div>
               <strong>{t.name}</strong>
               <small>{t.description}</small>
