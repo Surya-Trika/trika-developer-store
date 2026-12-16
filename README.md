@@ -28,7 +28,7 @@ For `vtex-demo` and `kibo-demo`, add the env variables named in `apps/storefront
 Open http://localhost:3000/studio. The client goes through eight steps, then clicks **Generate my store**:
 
 1. Brand name and description
-2. Site purpose (only Fashion has templates for now)
+2. Site purpose: **Fashion**, **Electronics**, **Grocery**, **B2B**, or **General** — each with multiple glossy, multi-section UI templates (or let the AI Design Engine pick the best match)
 3. Platform: demo catalog, VTEX or Kibo. For VTEX or Kibo the client enters their own connection settings. The connection is tested before the store is created, and the settings are saved encrypted for that store only (`data/secrets/`, ignored by git). Any field left empty uses the server's env value.
 4. Pages: home, listing, product, cart and checkout are required; search, about, contact and FAQ are optional
 5. Template
@@ -54,6 +54,7 @@ The draft shows in the preview pane and at `?preview=draft`, never on the live s
 `/checkout` collects contact, address and payment details and places the order through the store's adapter. The shopper then lands on `/order/<id>`. Orders in the built-in OMS are listed at `/studio/<store>/orders`. They are kept in memory, so they are cleared when the server restarts.
 
 - **Gemini:** set `GEMINI_API_KEY` in `apps/storefront/.env.local`. A Google AI Pro subscription does not include an API key, so create one in Google AI Studio.
+- **Claude:** set `ANTHROPIC_API_KEY` in `apps/storefront/.env.local` (optional `ANTHROPIC_MODEL`).
 - **Local model:** install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and choose **Local model**. No key is needed, and no data leaves the machine.
 - **Auto** tries Gemini first, then the local model. If both fail, the template's own text is used, so a store is always created.
 
