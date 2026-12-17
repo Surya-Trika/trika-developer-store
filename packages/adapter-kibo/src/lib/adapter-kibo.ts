@@ -145,9 +145,23 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       body: JSON.stringify({ query, variables }),
       cache: 'no-store',
     });
-    const body = (await res.json()) as { data?: T; errors?: { message: string }[] };
-    if (!res.ok || body.errors?.length) {
-      throw new Error(`Kibo GraphQL error: ${body.errors?.map((e) => e.message).join('; ') ?? res.status}`);
+    // Kibo answers some failures (no site context, app not installed on the tenant) with an empty body.
+    const text = await res.text();
+    let body: { data?: T; errors?: { message: string }[] } = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      /* non-JSON body: reported by status below */
+    }
+    if (!res.ok || !text || body.errors?.length) {
+      const detail = body.errors?.map((e) => e.message).join('; ') || `${res.status} with ${text ? 'a non-JSON' : 'an empty'} response`;
+      const hint =
+        !body.errors?.length && !/-s\d+\./.test(apiHost)
+          ? '. The API host must include the site, e.g. t12345-s67890.sandbox.mozu.com'
+          : res.status === 401
+            ? '. Check that the app is installed and enabled on this tenant'
+            : '';
+      throw new Error(`Kibo GraphQL at ${apiHost} failed: ${detail}${hint}`);
     }
     return body.data as T;
   }
