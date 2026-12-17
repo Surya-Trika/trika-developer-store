@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useFormStatus } from 'react-dom';
-import type { StackOption } from '../../lib/studio/create-store';
+import type { StackOption } from '../../lib/studio-types';
 import { createStoreAction, type StudioFormState } from './actions';
 
 export interface TemplateCard {

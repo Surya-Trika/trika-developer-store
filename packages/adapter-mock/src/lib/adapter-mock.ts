@@ -1,4 +1,7 @@
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
+  AccountExistsError,
+  InvalidCredentialsError,
   money,
   type AdapterInfo,
   type Cart,
@@ -8,6 +11,7 @@ import {
   type Facet,
   type ProductList,
   type ProductQuery,
+  type ShopperAuth,
 } from '@trika/commerce-sdk';
 import { categories, products, type MockProduct } from './catalog';
 
@@ -26,6 +30,23 @@ const globalCarts = globalThis as typeof globalThis & { __trikaMockCarts?: Map<s
 const carts = (globalCarts.__trikaMockCarts ??= new Map<string, Cart>());
 const globalOrders = globalThis as typeof globalThis & { __trikaMockOrders?: Map<string, Order> };
 const orders = (globalOrders.__trikaMockOrders ??= new Map<string, Order>());
+
+/** Demo shopper accounts, in memory like carts: cleared when the server restarts. Passwords are scrypt-hashed. */
+interface MockAccount { id: string; email: string; firstName: string; lastName: string; salt: string; hash: string }
+const globalAccounts = globalThis as typeof globalThis & { __trikaMockAccounts?: Map<string, MockAccount> };
+const accounts = (globalAccounts.__trikaMockAccounts ??= new Map<string, MockAccount>());
+const hashPassword = (password: string, salt: string) => scryptSync(password, salt, 32).toString('hex');
+const DAY = 24 * 60 * 60 * 1000;
+const authFor = (a: MockAccount): ShopperAuth => ({
+  customerId: a.id,
+  email: a.email,
+  firstName: a.firstName,
+  lastName: a.lastName,
+  accessToken: randomUUID(),
+  accessTokenExpiresAt: Date.now() + DAY,
+  refreshToken: randomUUID(),
+  refreshTokenExpiresAt: Date.now() + 30 * DAY,
+});
 
 /** Flat demo shipping: free over 100, otherwise 7.50. */
 const SHIPPING_FREE_FROM = 100;
@@ -196,6 +217,37 @@ export function createMockAdapter(): CommerceAdapter {
 
     async listOrders() {
       return [...orders.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+
+    async signIn(email, password) {
+      const account = accounts.get(email.trim().toLowerCase());
+      // Hash even when the email is unknown, so timing does not reveal which emails have accounts.
+      const expected = Buffer.from(account?.hash ?? hashPassword('x', 'unknown'), 'hex');
+      const actual = Buffer.from(hashPassword(password, account?.salt ?? 'unknown'), 'hex');
+      if (!account || !timingSafeEqual(expected, actual)) throw new InvalidCredentialsError();
+      return authFor(account);
+    },
+
+    async register({ email, password, firstName, lastName }) {
+      const key = email.trim().toLowerCase();
+      if (accounts.has(key)) throw new AccountExistsError();
+      const salt = randomBytes(16).toString('hex');
+      const account = { id: `cust-${accounts.size + 1001}`, email: key, firstName, lastName, salt, hash: hashPassword(password, salt) };
+      accounts.set(key, account);
+      return authFor(account);
+    },
+
+    async signOut() {
+      // Demo tokens are not stored, so there is nothing to revoke.
+    },
+
+    /** Demo dealers, so the store locator can be tried without a platform. */
+    async listLocations() {
+      return [
+        { id: 'demo-jax', name: 'Demo Dealer Jacksonville', address: '2810 Port Jacksonville Pkwy, Jacksonville, FL 32226', phone: '+1 800 555 0101', lat: 30.41, lng: -81.55 },
+        { id: 'demo-atl', name: 'Demo Dealer Atlanta', address: '100 Peachtree St NW, Atlanta, GA 30303', phone: '+1 800 555 0102', lat: 33.76, lng: -84.39 },
+        { id: 'demo-dal', name: 'Demo Dealer Dallas', address: '500 Main St, Dallas, TX 75202', phone: '+1 800 555 0103', lat: 32.78, lng: -96.8 },
+      ];
     },
 
     async ping() {

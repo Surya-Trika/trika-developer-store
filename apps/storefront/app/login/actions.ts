@@ -3,8 +3,8 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { SESSION_COOKIE, type UserSession } from '../../lib/auth';
-import { countUserStores, upsertUser } from '../../lib/db';
+import { LEGACY_USER_COOKIE, type UserSession } from '../../lib/auth';
+import { signInUser, signOutUser } from '../../lib/users';
 
 const DemoLoginSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name').max(60),
@@ -26,20 +26,19 @@ export async function demoGoogleSignInAction(formData: FormData) {
     provider: 'google-demo',
   };
 
-  await upsertUser(session).catch((err) => console.error('upsertUser failed:', err));
-
-  (await cookies()).set(SESSION_COOKIE, JSON.stringify(session), {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 7,
-  });
-
-  const storeCount = await countUserStores(session.email).catch(() => 0);
+  let storeCount = 0;
+  try {
+    ({ storeCount } = await signInUser(session));
+  } catch (error) {
+    console.error('Sign-in failed:', (error as Error).message);
+    redirect('/login?error=oauth_error');
+  }
+  (await cookies()).delete(LEGACY_USER_COOKIE);
   redirect(storeCount > 0 ? '/studio/stores' : '/studio');
 }
 
 export async function signOutAction() {
-  (await cookies()).delete(SESSION_COOKIE);
+  await signOutUser().catch((error) => console.error('Sign-out failed:', (error as Error).message));
+  (await cookies()).delete(LEGACY_USER_COOKIE);
   redirect('/');
 }

@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { shopperSignInAction, shopperSignOutAction } from './account/actions';
+import { shopperSignOutAction } from './account/actions';
+import { ShopperAuthForms, type ShopperAuthOptions } from './shopper-auth-forms';
 
 interface Props {
   storeName: string;
+  /** Display details only: the session's tokens stay on the server. */
   shopper: { name: string; email: string } | null;
+  options: ShopperAuthOptions;
 }
 
-export function ShopperAuthModal({ storeName, shopper }: Props) {
+export function ShopperAuthModal({ storeName, shopper, options }: Props) {
   const [open, setOpen] = useState(false);
   const [nextUrl, setNextUrl] = useState('/');
 
@@ -66,20 +69,9 @@ export function ShopperAuthModal({ storeName, shopper }: Props) {
         ) : (
           <>
             <span className="ts-pill">Shopper account</span>
-            <h2 className="ts-section__heading">Sign in to {storeName}</h2>
-            <p className="ts-muted">Save your details for faster checkout.</p>
-            <form action={shopperSignInAction} className="ts-account__form">
-              <input type="hidden" name="next" value={nextUrl} />
-              <label className="ts-account__field">
-                Full name
-                <input name="name" type="text" required minLength={2} placeholder="e.g. Priya Nair" autoFocus />
-              </label>
-              <label className="ts-account__field">
-                Email address
-                <input name="email" type="email" required placeholder="e.g. priya@example.com" />
-              </label>
-              <button type="submit" className="ts-button">Sign in</button>
-            </form>
+            <h2 className="ts-section__heading">{options.accounts ? `Sign in to ${storeName}` : `Your details for ${storeName}`}</h2>
+            <p className="ts-muted">{options.accounts ? 'Sign in with your account, or create one.' : 'Save your details for faster checkout.'}</p>
+            <ShopperAuthForms options={options} next={nextUrl} autoFocus />
           </>
         )}
       </div>

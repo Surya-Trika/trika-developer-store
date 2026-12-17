@@ -18,10 +18,10 @@ const PAYMENT_LABELS: Record<string, { label: string; note: string }> = {
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  const [{ store, site, adapter, adapterError, cartId }, shopper] = await Promise.all([
+  const [{ store, site, adapter, adapterError, cartId }] = await Promise.all([
     loadStoreRequest(),
-    getShopperUser(),
   ]);
+  const shopper = await getShopperUser(store.id);
   if (!adapter) return <NotConnected store={store} message={adapterError ?? 'Unknown error'} />;
 
   // Platforms with their own checkout (VTEX) take over from here.

@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
-import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { PageRenderer, type RenderContext } from '@trika/components';
 import { getSessionUser } from '../../lib/auth';
 import { adapterFor, isBuiltInDemoStore, listStores } from '../../lib/stores';
 import { currentCartId, currentStore } from '../../lib/request';
 import { getSiteForRequest } from '../../lib/site-store';
+import { cmsContext } from '../../lib/cms';
 import { matchRoute, resolveSections } from '../../lib/resolve';
 import { LandingPage } from '../landing-page';
 import { NotConnected, StoreShell } from '../store-shell';
@@ -46,7 +46,7 @@ export default async function StorePage({ params, searchParams }: Props) {
 
   // Plain "/" without "?store=" renders the Trika LandingPage only outside embedded edit previews.
   if (slug.length === 0 && !query['store'] && !isEmbedReq) {
-    const [user, stores] = await Promise.all([getSessionUser(), listStores()]);
+    const [user, stores] = await Promise.all([getSessionUser(), listStores().catch(() => [])]);
     const userStores = stores.filter((s) => !isBuiltInDemoStore(s.id));
     return <LandingPage user={user} storeCount={userStores.length} />;
   }
@@ -68,7 +68,7 @@ export default async function StorePage({ params, searchParams }: Props) {
   const match = matchRoute(slug, site, store);
   if (!match) notFound();
 
-  let adapter: CommerceAdapter;
+  let adapter: Awaited<ReturnType<typeof adapterFor>>;
   try {
     adapter = await adapterFor(store);
   } catch (error) {
@@ -78,15 +78,22 @@ export default async function StorePage({ params, searchParams }: Props) {
   }
 
   const cartId = await currentCartId(store.id);
-  const body = await resolveSections(match.page.sections, adapter, match, query, cartId);
+  // The page's data, the category name for listing headings and the CMS wording, fetched together.
+  const [body, category, cmsCtx] = await Promise.all([
+    resolveSections(match.page.sections, adapter, match, query, cartId),
+    match.categorySlug ? adapter.getCategory(match.categorySlug).catch(() => null) : Promise.resolve(null),
+    cmsContext(store),
+  ]);
+  if (category) query['categoryName'] = category.name;
 
-  // Give listing sections the category name for their heading.
-  if (match.categorySlug) {
-    const category = await adapter.getCategory(match.categorySlug).catch(() => null);
-    if (category) query['categoryName'] = category.name;
-  }
-
-  const context: RenderContext = { storeId: store.id, storeName: store.name, preview, path: `/${slug.join('/')}`, searchParams: query };
+  const context: RenderContext = {
+    storeId: store.id,
+    storeName: store.name,
+    preview,
+    path: `/${slug.join('/')}`,
+    searchParams: query,
+    ...cmsCtx,
+  };
 
   return (
     <StoreShell store={store} site={site} adapter={adapter} match={match} context={context} cartId={cartId} preview={preview}>

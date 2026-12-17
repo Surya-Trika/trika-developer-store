@@ -188,6 +188,12 @@ export const ADDABLE: Record<string, Pick<Section, 'props' | 'data'>> = {
     },
   },
   'announcement-bar': { props: { text: 'Free express shipping on all orders over $100 · 30-day returns' } },
+  // Filled from the store's CMS (Kibo stores with Kibo CMS); offered only where a CMS is connected.
+  'cms-promo-bar': { props: {}, data: { source: 'cms-promo-bar' } },
+  'cms-footer': { props: {}, data: { source: 'cms-footer' } },
+  'cms-category-banners': { props: { position: 'top' }, data: { source: 'cms-category-banners' } },
+  'cms-mega-menu': { props: { maxCategories: 8 }, data: { source: 'cms-mega-menu' } },
+  'store-locator': { props: { heading: 'Find a dealer' }, data: { source: 'store-locator' } },
   'contact-details': {
     props: {
       heading: 'Get in touch',

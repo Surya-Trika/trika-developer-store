@@ -1,6 +1,9 @@
 import {
   money,
+  AccountExistsError,
+  InvalidCredentialsError,
   NotSupportedError,
+  type ShopperAuth,
   requireSettings,
   type AdapterInfo,
   type AdapterSettings,
@@ -132,6 +135,39 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
     });
     if (!res.ok) throw new Error(`Kibo ${res.status} on ${path}`);
     return (res.status === 204 ? null : await res.json()) as T;
+  }
+
+  /* ---- Shopper accounts: Kibo customer auth tickets ---- */
+
+  interface KiboAuthTicket {
+    accessToken: string;
+    accessTokenExpiration?: string;
+    refreshToken: string;
+    refreshTokenExpiration?: string;
+    customerAccount: { id: number; emailAddress?: string; userName?: string; firstName?: string; lastName?: string };
+  }
+
+  const toAuth = (t: KiboAuthTicket): ShopperAuth => ({
+    customerId: String(t.customerAccount.id),
+    email: t.customerAccount.emailAddress ?? t.customerAccount.userName ?? '',
+    firstName: t.customerAccount.firstName || undefined,
+    lastName: t.customerAccount.lastName || undefined,
+    accessToken: t.accessToken,
+    accessTokenExpiresAt: t.accessTokenExpiration ? Date.parse(t.accessTokenExpiration) : undefined,
+    refreshToken: t.refreshToken,
+    refreshTokenExpiresAt: t.refreshTokenExpiration ? Date.parse(t.refreshTokenExpiration) : undefined,
+  });
+
+  /** Like rest(), but hands back the status and Kibo's errorCode so auth failures can be told apart. */
+  async function customerCall<T>(path: string, init: RequestInit): Promise<{ ok: true; body: T } | { ok: false; status: number; code: string }> {
+    const res = await fetch(`https://${apiHost}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getToken()}`, ...init.headers },
+      cache: 'no-store',
+    });
+    if (res.ok) return { ok: true, body: (res.status === 204 ? null : await res.json()) as T };
+    const err = (await res.json().catch(() => ({}))) as { errorCode?: string; message?: string };
+    return { ok: false, status: res.status, code: `${err.errorCode ?? ''} ${err.message ?? ''}`.trim() };
   }
 
   function mapProduct(p: KiboProduct): Product {
@@ -297,6 +333,58 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       if (quantity <= 0) return this.removeCartLine(cartId, lineId);
       await rest(`/api/commerce/carts/${cartId}/items/${lineId}/${quantity}`, { method: 'PUT' });
       return mapCart(await rest<KiboCart>(`/api/commerce/carts/${cartId}`));
+    },
+
+    async signIn(email, password) {
+      const res = await customerCall<KiboAuthTicket>('/api/commerce/customer/authtickets', {
+        method: 'POST',
+        body: JSON.stringify({ username: email, password }),
+      });
+      if (res.ok) return toAuth(res.body);
+      if ([400, 401, 403, 404].includes(res.status)) throw new InvalidCredentialsError();
+      throw new Error(`Kibo sign-in failed (${res.status}${res.code ? `: ${res.code}` : ''})`);
+    },
+
+    async register({ email, password, firstName, lastName }) {
+      const res = await customerCall<KiboAuthTicket>('/api/commerce/customer/accounts/Add-Account-And-Login', {
+        method: 'POST',
+        body: JSON.stringify({
+          account: { emailAddress: email, userName: email, firstName, lastName, acceptsMarketing: false, isAnonymous: false },
+          password,
+          isImport: false,
+        }),
+      });
+      if (res.ok) return toAuth(res.body);
+      if (res.status === 409 || /exist|duplicate/i.test(res.code)) throw new AccountExistsError();
+      // Kibo's own message explains password rules and similar problems.
+      throw new Error(`Kibo could not create the account${res.code ? `: ${res.code.slice(0, 160)}` : ` (${res.status})`}`);
+    },
+
+    async signOut(auth) {
+      if (!auth.refreshToken) return;
+      await customerCall<null>(`/api/commerce/customer/authtickets?refreshToken=${encodeURIComponent(auth.refreshToken)}`, { method: 'DELETE' });
+    },
+
+    /** Stores and dealers set up for in-store pickup (location usage type "SP"). */
+    async listLocations() {
+      interface KiboLocation {
+        code: string;
+        name?: string;
+        phone?: string;
+        address?: { address1?: string; cityOrTown?: string; stateOrProvince?: string; postalOrZipCode?: string };
+        geo?: { lat?: number; lng?: number };
+      }
+      const res = await rest<{ items?: KiboLocation[] }>('/api/commerce/storefront/locationUsageTypes/SP/locations?pageSize=200');
+      return (res.items ?? []).map((l) => ({
+        id: l.code,
+        name: l.name ?? l.code,
+        address: [l.address?.address1, l.address?.cityOrTown, [l.address?.stateOrProvince, l.address?.postalOrZipCode].filter(Boolean).join(' ')]
+          .filter(Boolean)
+          .join(', '),
+        phone: l.phone,
+        lat: l.geo?.lat,
+        lng: l.geo?.lng,
+      }));
     },
 
     async ping() {

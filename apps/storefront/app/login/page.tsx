@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser, isGoogleOAuthConfigured } from '../../lib/auth';
-import { countUserStores, listUsers } from '../../lib/db';
+import { countUserStores, listUsers } from '../../lib/users';
 import { BackButton } from '../studio/back-button';
 import { demoGoogleSignInAction } from './actions';
 
@@ -28,7 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   }
 
   const { error } = await searchParams;
-  const oauthReady = isGoogleOAuthConfigured();
+  const oauthReady = await isGoogleOAuthConfigured();
   const savedUsers = oauthReady ? [] : await listUsers().catch(() => []);
 
   return (
@@ -53,6 +53,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           )}
 
           {oauthReady ? (
+            // A full page load is required: this API route redirects to Google's OAuth page, which <Link> cannot client-navigate to.
+            // eslint-disable-next-line @next/next/no-html-link-for-pages
             <a className="lp-google-btn" href="/api/auth/google">
               <GoogleLogo />
               <span>Continue with Google</span>

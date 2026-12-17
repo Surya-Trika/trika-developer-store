@@ -2,30 +2,124 @@
 
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SHOPPER_COOKIE } from '../../lib/auth';
+import { z } from 'zod';
+import { AccountExistsError, InvalidCredentialsError, type ShopperAuth } from '@trika/commerce-sdk';
+import { LEGACY_SHOPPER_COOKIE } from '../../lib/auth';
+import { currentStore } from '../../lib/request';
+import { signOutShopper } from '../../lib/shopper-auth';
+import { startShopperSession, type ShopperSession } from '../../lib/shopper-session';
+import { adapterFor } from '../../lib/stores';
 
-export async function shopperSignInAction(formData: FormData) {
-  const name = String(formData.get('name') ?? '').trim().slice(0, 60);
-  const email = String(formData.get('email') ?? '').trim().toLowerCase().slice(0, 120);
-  const next = String(formData.get('next') ?? '').trim();
-  if (name.length < 2 || !email.includes('@')) {
-    redirect('/account?error=Please+enter+a+valid+name+and+email');
-  }
+/** Same-site paths only: "next" comes from the form. */
+const safeNext = (value: FormDataEntryValue | null, fallback = '/account') => {
+  const next = String(value ?? '').trim();
+  return next.startsWith('/') && !next.startsWith('//') ? next : fallback;
+};
 
-  (await cookies()).set(SHOPPER_COOKIE, JSON.stringify({ name, email }), {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-  });
-
-  const target = next.startsWith('/') && !next.startsWith('//') ? next : '/account';
-  redirect(target);
+/** Back to the account page with a message; keeps the mode (sign in / register) and where to go next. */
+function fail(message: string, mode: 'signin' | 'register', next: string): never {
+  redirect(`/account?${new URLSearchParams({ error: message, mode, next })}`);
 }
 
+/** Starts the session; a server without its session key shows the shopper a message instead of an error page. */
+async function begin(storeId: string, details: Omit<ShopperSession, 'storeId' | 'expiresAt'>, mode: 'signin' | 'register', next: string) {
+  try {
+    await startShopperSession(storeId, details);
+  } catch (error) {
+    console.error('Could not start the shopper session', error);
+    fail('Sign-in is not set up on this server yet. Please try again later.', mode, next);
+  }
+}
+
+const displayName = (auth: ShopperAuth) => [auth.firstName, auth.lastName].filter(Boolean).join(' ') || auth.email.split('@')[0] || 'Shopper';
+
+async function storeAndAdapter() {
+  const store = await currentStore();
+  if (!store) redirect('/');
+  return { store, adapter: await adapterFor(store) };
+}
+
+const SignInSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+  password: z.string().min(1, 'Enter your password').max(200),
+});
+
+const RegisterSchema = z.object({
+  firstName: z.string().trim().min(1, 'Enter your first name').max(60),
+  lastName: z.string().trim().min(1, 'Enter your last name').max(60),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+  password: z
+    .string()
+    .min(8, 'Use at least 8 characters for the password')
+    .max(200)
+    .regex(/[a-z]/i, 'The password needs a letter')
+    .regex(/\d/, 'The password needs a number'),
+});
+
+const GuestSchema = z.object({
+  name: z.string().trim().min(2, 'Enter your name').max(60),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+});
+
+/**
+ * Sign in. Stores whose platform has customer accounts (Kibo, the demo catalog)
+ * check the email and password with the platform. Others (VTEX) only save the
+ * shopper's name and email for checkout, as before.
+ */
+export async function shopperSignInAction(formData: FormData) {
+  const next = safeNext(formData.get('next'));
+  const { store, adapter } = await storeAndAdapter();
+
+  if (!adapter.signIn) {
+    const guest = GuestSchema.safeParse({ name: formData.get('name'), email: formData.get('email') });
+    if (!guest.success) fail(guest.error.issues[0]?.message ?? 'Check the form', 'signin', next);
+    await begin(store.id, { kind: 'guest', name: guest.data.name, email: guest.data.email }, 'signin', next);
+    redirect(next);
+  }
+
+  const parsed = SignInSchema.safeParse({ email: formData.get('email'), password: formData.get('password') });
+  if (!parsed.success) fail(parsed.error.issues[0]?.message ?? 'Check the form', 'signin', next);
+  let auth: ShopperAuth;
+  try {
+    auth = await adapter.signIn(parsed.data.email, parsed.data.password);
+  } catch (error) {
+    if (!(error instanceof InvalidCredentialsError)) console.error(`Shopper sign-in failed for store ${store.id}`, error);
+    fail(error instanceof InvalidCredentialsError ? error.message : 'Sign-in is not available right now. Please try again.', 'signin', next);
+  }
+  await begin(store.id, { kind: 'account', name: displayName(auth), email: auth.email, auth }, 'signin', next);
+  redirect(next);
+}
+
+/** Creates a customer account on the store's platform and signs the shopper in. */
+export async function shopperRegisterAction(formData: FormData) {
+  const next = safeNext(formData.get('next'));
+  const { store, adapter } = await storeAndAdapter();
+  if (!adapter.register) fail('Creating an account is not available for this store', 'signin', next);
+
+  const parsed = RegisterSchema.safeParse({
+    firstName: formData.get('firstName'),
+    lastName: formData.get('lastName'),
+    email: formData.get('email'),
+    password: formData.get('password'),
+  });
+  if (!parsed.success) fail(parsed.error.issues[0]?.message ?? 'Check the form', 'register', next);
+  let auth: ShopperAuth;
+  try {
+    auth = await adapter.register(parsed.data);
+  } catch (error) {
+    if (error instanceof AccountExistsError) fail(error.message, 'signin', next);
+    console.error(`Shopper registration failed for store ${store.id}`, error);
+    fail((error as Error).message.slice(0, 200) || 'The account could not be created', 'register', next);
+  }
+  await begin(store.id, { kind: 'account', name: displayName(auth), email: auth.email, auth }, 'register', next);
+  redirect(next);
+}
+
+/** Signs out: revokes the platform session (Kibo refresh token), then clears the cookie. */
 export async function shopperSignOutAction(formData?: FormData) {
-  (await cookies()).delete(SHOPPER_COOKIE);
-  const next = String(formData?.get('next') ?? '').trim();
-  const target = next.startsWith('/') && !next.startsWith('//') ? next : '/account';
-  redirect(target);
+  const next = safeNext(formData?.get('next') ?? null);
+  const store = await currentStore();
+  if (store) await signOutShopper(store);
+  (await cookies()).delete(LEGACY_SHOPPER_COOKIE);
+  redirect(next);
 }

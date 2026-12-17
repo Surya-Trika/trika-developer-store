@@ -3,9 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '../../../lib/auth';
-import { deleteUserStore } from '../../../lib/db';
 import { deleteStore, renameStore } from '../../../lib/stores';
 
+/** Deletes the store. studio removes it; cms (site files) and identity (store list) follow from its event. */
 export async function deleteStoreAction(formData: FormData) {
   const user = await getSessionUser();
   if (!user) redirect('/login');
@@ -14,7 +14,6 @@ export async function deleteStoreAction(formData: FormData) {
   if (!storeId) return;
 
   await deleteStore(storeId);
-  await deleteUserStore(storeId).catch((err) => console.error('deleteUserStore failed:', err));
   revalidatePath('/studio/stores');
   revalidatePath('/studio');
   revalidatePath('/');

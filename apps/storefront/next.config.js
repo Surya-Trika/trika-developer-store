@@ -8,9 +8,6 @@ const nextConfig = {
     '@trika/page-schema',
     '@trika/components',
     '@trika/templates',
-    '@trika/adapter-mock',
-    '@trika/adapter-kibo',
-    '@trika/adapter-vtex',
   ],
 };
 

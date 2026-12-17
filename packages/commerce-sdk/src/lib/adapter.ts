@@ -1,4 +1,15 @@
-import type { Cart, Category, CheckoutDetails, Order, Product, ProductList, ProductQuery } from './types';
+import type {
+  Cart,
+  Category,
+  CheckoutDetails,
+  Order,
+  Product,
+  ProductList,
+  ProductQuery,
+  ShopperAuth,
+  ShopperRegistration,
+  StoreLocation,
+} from './types';
 
 /** Credentials and settings an adapter needs; values come from env or the store config. */
 export type AdapterSettings = Record<string, string | undefined>;
@@ -39,6 +50,18 @@ export interface CommerceAdapter {
   /** Cheap call used to check that the connection settings work. */
   ping?(): Promise<void>;
   hostedCheckoutUrl?(cartId: string): string;
+  /** Stores or dealers for the store locator. */
+  listLocations?(): Promise<StoreLocation[]>;
+
+  /**
+   * Shopper accounts. An adapter that implements these signs shoppers in against
+   * the platform's own customer accounts. Throw InvalidCredentialsError for a wrong
+   * email or password and AccountExistsError when registering a taken email.
+   */
+  signIn?(email: string, password: string): Promise<ShopperAuth>;
+  register?(input: ShopperRegistration): Promise<ShopperAuth>;
+  /** Ends the session on the platform (revokes its tokens). */
+  signOut?(auth: ShopperAuth): Promise<void>;
 }
 
 export type AdapterFactory = (settings: AdapterSettings) => CommerceAdapter;
@@ -47,6 +70,20 @@ export class NotSupportedError extends Error {
   constructor(adapterId: string, feature: string) {
     super(`${feature} is not supported by the ${adapterId} adapter`);
     this.name = 'NotSupportedError';
+  }
+}
+
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super('The email or password is not correct');
+    this.name = 'InvalidCredentialsError';
+  }
+}
+
+export class AccountExistsError extends Error {
+  constructor() {
+    super('An account with this email already exists. Sign in instead.');
+    this.name = 'AccountExistsError';
   }
 }
 

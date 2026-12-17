@@ -1,0 +1,25 @@
+{
+  "name": "@trika/api-gateway",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "nx": {
+    "sourceRoot": "apps/api-gateway/src",
+    "tags": [
+      "type:service"
+    ]
+  },
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts",
+    "start": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts"
+  },
+  "dependencies": {
+    "@fastify/http-proxy": "^11.7.2",
+    "@trika/backend-core": "workspace:*",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16"
+  }
+}
