@@ -25,7 +25,8 @@ export interface MessageBus {
 class KafkaBus implements MessageBus {
   readonly backend = 'kafka' as const;
   private readonly kafka: InstanceType<typeof Kafka>;
-  private producer: Producer | undefined;
+  /** Connected once and shared: concurrent first publishes wait for the same connection. */
+  private producer: Promise<Producer> | undefined;
   private readonly consumers: Consumer[] = [];
   private topicsReady: Promise<void> | undefined;
 
@@ -60,11 +61,16 @@ class KafkaBus implements MessageBus {
 
   async publish<T extends Topic>(topic: T, message: TopicMessages[T], key: string): Promise<void> {
     await this.ensureTopics();
-    if (!this.producer) {
-      this.producer = this.kafka.producer({ allowAutoTopicCreation: false, createPartitioner: Partitioners.DefaultPartitioner });
-      await this.producer.connect();
-    }
-    await this.producer.send({ topic, messages: [{ key, value: JSON.stringify(message) }] });
+    this.producer ??= (async () => {
+      const producer = this.kafka.producer({ allowAutoTopicCreation: false, createPartitioner: Partitioners.DefaultPartitioner });
+      await producer.connect();
+      return producer;
+    })().catch((error) => {
+      this.producer = undefined; // Let the next publish try again.
+      throw error;
+    });
+    const producer = await this.producer;
+    await producer.send({ topic, messages: [{ key, value: JSON.stringify(message) }] });
   }
 
   async subscribe(groupId: string, topics: Topic[], handler: Handler): Promise<void> {
@@ -91,7 +97,8 @@ class KafkaBus implements MessageBus {
 
   async close(): Promise<void> {
     await Promise.all(this.consumers.map((c) => c.disconnect().catch(() => undefined)));
-    await this.producer?.disconnect().catch(() => undefined);
+    const producer = await this.producer?.catch(() => undefined);
+    await producer?.disconnect().catch(() => undefined);
   }
 }
 
