@@ -6,16 +6,16 @@ The frontend and the backend are separate. The Next.js storefront is UI only, an
 
 ## Run it
 
-You need Node.js, pnpm and Docker (for Redis and Kafka).
+You need Node.js, pnpm and Docker (for Redis, Kafka and Postgres).
 
 ```bash
 pnpm install
 cp .env.example .env.local    # backend settings: database, AI keys, VTEX, Kibo, Kibo CMS, Google
-pnpm infra:up                 # Redis and Kafka in Docker
+pnpm infra:up                 # Redis, Kafka and Postgres in Docker
 pnpm dev                      # the storefront plus all backend services, with reload on change
 ```
 
-You can also run each half on its own: `pnpm dev:services` starts the gateway and the four services, and `pnpm dev:storefront` starts the storefront. `pnpm infra:down` stops Redis and Kafka.
+You can also run each half on its own: `pnpm dev:services` starts the gateway and the four services, and `pnpm dev:storefront` starts the storefront. `pnpm infra:down` stops them.
 
 For a production build of the storefront, run `pnpm build`, then `pnpm start` and `pnpm start:services`.
 
@@ -62,7 +62,7 @@ The draft shows in the preview pane and at `?preview=draft`, never on the live s
 
 ## Checkout and orders
 
-`/checkout` collects contact, address and payment details and places the order through the store's adapter. The shopper then lands on `/order/<id>`. Orders in the built-in OMS are listed at `/studio/<store>/orders`. They are kept in the catalog service's memory, so they are cleared when it restarts. Every order placed is also published as an `order.placed` event on Kafka.
+`/checkout` collects contact, address and payment details and places the order through the store's adapter. The shopper then lands on `/order/<id>`. Orders in the built-in OMS are listed at `/studio/<store>/orders`. The catalog service stores them per store in Postgres, so they survive restarts, and numbers them per store (`TDS-1001`, `TDS-1002`, ...). Without `DATABASE_URL` they are kept in memory and cleared when catalog restarts. Every order placed is also published as an `order.placed` event on Kafka. Deleting a store deletes its orders.
 
 - **Gemini:** set `GEMINI_API_KEY` in the root `.env.local`. A Google AI Pro subscription does not include an API key, so create one in Google AI Studio.
 - **Claude:** set `ANTHROPIC_API_KEY` in the root `.env.local` (optional `ANTHROPIC_MODEL`).
@@ -96,6 +96,7 @@ Any fallback is listed on the result page. See `.env.example` for all settings.
 - **Kafka topics.** `trika.stores` carries `store.created`, `store.renamed`, `store.connected` and `store.deleted` from studio. identity keeps each user's store list, cms updates or removes site files, and catalog drops its cache. `trika.sites` carries `site.published` from cms. `trika.orders` carries `order.placed` from catalog. `trika.studio.jobs` holds the AI generation jobs.
 - **Caches.** Redis holds store configs (5 minutes), live sites (10 minutes) and catalog reads (2 minutes). Each is cleared when its data changes, and platform secrets are never cached.
 - **Service calls.** Services never import each other: they talk over HTTP and Kafka. Shared code is in `packages/backend-core`. When `INTERNAL_API_TOKEN` is set, a service answers only calls that carry it. When `GATEWAY_API_KEY` is set, the gateway answers only calls that carry it.
+- **Postgres.** identity keeps users and saved wizard choices, studio keeps Studio-created stores, and catalog keeps built-in OMS orders. Each service creates its own tables on first use. `pnpm infra:up` runs a local Postgres (`postgres://trika:trika@localhost:5432/trika`); for Neon, use its connection string with `?sslmode=require`.
 - **Without Redis or Kafka.** If `REDIS_URL` is not set, each service falls back to an in-memory store. If `KAFKA_BROKERS` is not set, events stay inside the service that sent them, so the services start but other services do not hear those events.
 - **Data.** Files the services share (`data/`: store list, site versions, encrypted secrets, generation status) are in the repository root. Set `DATA_DIR` to put them on a shared volume.
 
@@ -154,7 +155,7 @@ Run `npx nx run-many -t lint` to check.
 | Mock adapter | Working end to end, including the cart |
 | VTEX adapter | Catalog, categories and Intelligent Search tested against the live `trika` account. Template collections (new, bestsellers, sale) map to Intelligent Search sorts. The orderForm cart is written; hosted checkout not yet tested end to end |
 | Kibo adapter | Catalog and search are written but not yet tested. Creating a cart needs shopper auth (next phase) |
-| Checkout | Built-in checkout and orders work on the demo catalog. VTEX hands off to its hosted checkout. Kibo checkout comes next |
+| Checkout | Built-in checkout and orders work on the demo catalog, with orders stored in Postgres. VTEX hands off to its hosted checkout. Kibo checkout comes next |
 | Studio (setup wizard and AI writer) | Working. The AI was tested with fake Gemini and Ollama servers, not yet with the live Gemini API. VTEX and Kibo connection tests run live when a store is created |
 | Page builder | Working: draft, preview, publish and restore |
 | Backend services | Gateway, identity, catalog, cms and studio, with Redis and Kafka. Storefront pages, cart, checkout, Studio sign-in, store creation, builder edits, publish, download and delete tested end to end. Postgres, Google sign-in and live VTEX or Kibo accounts not yet tested through the services |

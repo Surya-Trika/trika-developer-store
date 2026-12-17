@@ -21,7 +21,7 @@ export type StoreEvent =
 
 export type SiteEvent = { type: 'site.published'; storeId: string; version: number };
 
-export type OrderEvent = { type: 'order.placed'; storeId: string; orderId: string; total: number; currency: string };
+export type OrderEvent = { type: 'order.placed'; storeId: string; orderId: string; number: string; total: number; currency: string };
 
 export interface GenerateSiteJob {
   type: 'studio.generate-site';

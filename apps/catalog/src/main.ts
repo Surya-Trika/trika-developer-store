@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { formatMoney, type CommerceAdapter } from '@trika/commerce-sdk';
+import { formatMoney, type CommerceAdapter, type Order } from '@trika/commerce-sdk';
 import type { Section } from '@trika/page-schema';
 import {
   bus,
@@ -17,12 +17,15 @@ import {
   TOPICS,
 } from '@trika/backend-core';
 import { adapterFor, CACHEABLE, CALLABLE, forgetAdapter, OPTIONAL, statusForAdapterError, type CallableMethod } from './adapters';
+import { orders, ordersBackend } from './orders';
 import { resolveSections, type RouteMatch } from './resolve';
 
 /**
  * Catalog service: talks to each store's commerce platform (products,
  * categories, carts, orders, shopper accounts) and its content CMS. Catalog
- * reads are cached in Redis per store; carts and orders never are.
+ * reads are cached in Redis per store; carts and orders never are. Orders
+ * the platform does not keep itself (built-in OMS) are stored per store in
+ * Postgres, see orders.ts.
  */
 const app = createService('catalog');
 
@@ -76,6 +79,13 @@ app.post('/stores/:storeId/call/:method', async (request) => {
   if (typeof fn !== 'function') {
     throw new HttpError(501, `${method} is not supported by the ${adapter.info.id} adapter`, 'NotSupportedError');
   }
+
+  // Built-in OMS (the adapter places orders itself): orders are read from the
+  // catalog's own order store, which is per store and survives restarts.
+  const builtInOms = typeof adapter.placeOrder === 'function';
+  if (builtInOms && method === 'getOrder') return { result: await orders().get(storeId, String(args[0] ?? '')) };
+  if (builtInOms && method === 'listOrders') return { result: await orders().list(storeId) };
+
   const run = () => adapterCall(() => fn.apply(adapter, args));
   let result: unknown;
   if (CACHEABLE.has(method)) {
@@ -86,8 +96,15 @@ app.post('/stores/:storeId/call/:method', async (request) => {
   }
 
   if (method === 'placeOrder' && result && typeof result === 'object') {
-    const order = result as { id: string; total: { amount: number; currency: string } };
-    await emit(TOPICS.orders, { type: 'order.placed', storeId, orderId: order.id, total: order.total.amount, currency: order.total.currency }, storeId);
+    let order: Order;
+    try {
+      order = await orders().save(storeId, result as Order);
+    } catch (error) {
+      request.log.error({ err: error, storeId, orderId: (result as Order).id }, 'order could not be saved');
+      throw new HttpError(503, 'The order could not be saved. Please try again.');
+    }
+    result = order;
+    await emit(TOPICS.orders, { type: 'order.placed', storeId, orderId: order.id, number: order.number, total: order.total.amount, currency: order.total.currency }, storeId);
   }
   // JSON has no undefined: methods that return nothing reply null.
   return { result: result ?? null };
@@ -169,6 +186,7 @@ async function startConsumers() {
     forgetAdapter(event.storeId);
     await forgetStoreConfig(event.storeId);
     await kv().delPrefix(cachePrefix(event.storeId)).catch(() => undefined);
+    if (event.type === 'store.deleted') await orders().deleteStore(event.storeId);
   });
 }
 
@@ -176,4 +194,5 @@ await startService(app, 'catalog', async () => {
   await bus().close();
   await kv().close();
 });
+app.log.info(`orders are kept in ${ordersBackend()}`);
 startConsumers().catch((error) => app.log.error(`catalog consumers could not start: ${(error as Error).message}`));
