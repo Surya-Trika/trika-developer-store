@@ -141,10 +141,17 @@ export async function renameStore(storeId: string, newName: string): Promise<boo
   return true;
 }
 
-export async function markStoreConnected(storeId: string): Promise<void> {
+export async function markStoreConnected(storeId: string, adapterId?: string): Promise<void> {
   const store = await getStore(storeId);
   if (!store) return;
-  const updated: StoreConfig = { ...store, stack: { ...store.stack, hasCredentials: true } };
+  const updated: StoreConfig = {
+    ...store,
+    stack: {
+      ...store.stack,
+      ...(adapterId ? { adapter: adapterId } : {}),
+      hasCredentials: true,
+    },
+  };
   await upsertDbStore(updated).catch((err) => console.error('upsertDbStore failed:', err));
   const local = await readJsonArray(LOCAL_STORES_FILE);
   const idx = local.findIndex((e) => (e as { id?: string })?.id === storeId);

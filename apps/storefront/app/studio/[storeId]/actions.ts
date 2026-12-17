@@ -23,7 +23,7 @@ export async function connectStoreAction(formData: FormData) {
   try {
     await testConnection(adapterId, credentials);
     await saveStoreSecrets(storeId, nonEmpty);
-    await markStoreConnected(storeId);
+    await markStoreConnected(storeId, adapterId);
   } catch (error) {
     const msg = encodeURIComponent((error as Error).message.slice(0, 200));
     const sep = returnTo.includes('?') ? '&' : '?';
