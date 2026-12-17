@@ -88,8 +88,10 @@ const absolute = (url = '') => (url.startsWith('//') ? `https:${url}` : url);
 
 export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
   requireSettings(kiboAdapterInfo, settings);
-  const apiHost = (settings['KIBO_API_HOST'] as string).replace(/^https?:\/\//, '');
-  const authHost = (settings['KIBO_AUTH_HOST'] as string).replace(/^https?:\/\//, '');
+  // Accept pasted URLs ("https://t123.sandbox.mozu.com/") as well as bare host names.
+  const hostOf = (value: string) => value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const apiHost = hostOf(settings['KIBO_API_HOST'] as string);
+  const authHost = hostOf(settings['KIBO_AUTH_HOST'] as string);
   const currency = settings['KIBO_CURRENCY'] || 'USD';
 
   let token: { value: string; expiresAt: number } | null = null;
@@ -107,7 +109,19 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       }),
       cache: 'no-store',
     });
-    if (!res.ok) throw new Error(`Kibo auth failed with ${res.status}`);
+    if (!res.ok) {
+      // Kibo explains the failure in the body ("INVALID_CREDENTIALS", "Item not found: Tenant", ...).
+      const detail = await res
+        .json()
+        .then((b: { errorCode?: string; message?: string; items?: { errorCode?: string; message?: string }[] }) => {
+          const e = b.message ? b : b.items?.[0];
+          return e?.message ? ` (${[e.errorCode, e.message].filter(Boolean).join(': ')})` : '';
+        })
+        .catch(() => '');
+      const hint =
+        res.status === 401 ? '. Check the client ID (namespace.app.version.Release) and shared secret, and that the auth host is the one for that app' : '';
+      throw new Error(`Kibo auth at ${authHost} failed with ${res.status}${detail}${hint}`);
+    }
     const body = (await res.json()) as { access_token: string; expires_in: number };
     token = { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
     return token.value;
