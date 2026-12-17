@@ -5,6 +5,7 @@ import type { SitePurpose } from '@trika/page-schema';
 import { templates } from '@trika/templates';
 import { getSessionUser } from '../../lib/auth';
 import { isBuiltInDemoStore, listStores, setupOptions } from '../../lib/stores';
+import { filterManageable } from '../../lib/studio-access';
 import { getUserSelection } from '../../lib/users';
 import { signOutAction } from '../login/actions';
 import { BackButton } from './back-button';
@@ -31,7 +32,7 @@ export default async function StudioPage() {
     listStores(),
     setupOptions(),
   ]);
-  const stores = allStores.filter((s) => !isBuiltInDemoStore(s.id));
+  const stores = await filterManageable(user, allStores.filter((s) => !isBuiltInDemoStore(s.id)));
   const cards: TemplateCard[] = templates.map((t) => ({
     id: t.id,
     name: t.name,

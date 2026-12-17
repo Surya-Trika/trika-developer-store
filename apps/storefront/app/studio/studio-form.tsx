@@ -244,41 +244,51 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
   }
 
   const activeError = stepError ?? state.error;
+  const activeTemplate = selectedTemplateId === 'auto' ? null : templates.find((t) => t.id === selectedTemplateId);
+  const activePurpose = purposes.find((p) => p.id === selectedPurpose);
 
   return (
-    <form ref={formRef} key={formKey} action={action} className="st-form">
-      <nav className="st-wizard-nav" aria-label="Store setup steps">
-        {STEPS.map((s) => {
-          const isCurrent = s.id === step;
-          const isDone = s.id < maxStep || (s.id <= maxStep && !isCurrent);
-          const isLocked = s.id > maxStep;
-          return (
-            <button
-              key={s.id}
-              ref={(el) => {
-                tabRefs.current[s.id] = el;
-              }}
-              type="button"
-              disabled={isLocked}
-              onClick={() => jumpTo(s.id)}
-              className={`st-wizard-tab ${isCurrent ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
-            >
-              <span className="st-wizard-tab__num">{s.id + 1}</span>
-              <span className="st-wizard-tab__title">{s.title}</span>
-            </button>
-          );
-        })}
-      </nav>
-      <div className="st-progress" role="progressbar" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={STEPS.length} aria-label="Wizard progress">
-        <div className="st-progress__fill" style={{ width: `${Math.round(((step + 1) / STEPS.length) * 100)}%` }} />
-      </div>
+    <form ref={formRef} key={formKey} action={action} className="st-form st-form--wide">
+      <div className="st-wizard-shell">
+        <aside className="st-wizard-rail" aria-label="Store setup steps">
+          <div className="st-wizard-rail__head">
+            <span>Setup progress</span>
+            <strong>{step + 1} / {STEPS.length}</strong>
+          </div>
+          <div className="st-progress" role="progressbar" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={STEPS.length} aria-label="Wizard progress">
+            <div className="st-progress__fill" style={{ width: `${Math.round(((step + 1) / STEPS.length) * 100)}%` }} />
+          </div>
+          <nav className="st-wizard-nav">
+            {STEPS.map((s) => {
+              const isCurrent = s.id === step;
+              const isDone = s.id < maxStep || (s.id <= maxStep && !isCurrent);
+              const isLocked = s.id > maxStep;
+              return (
+                <button
+                  key={s.id}
+                  ref={(el) => {
+                    tabRefs.current[s.id] = el;
+                  }}
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => jumpTo(s.id)}
+                  className={`st-wizard-tab ${isCurrent ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
+                >
+                  <span className="st-wizard-tab__num">{isDone ? '✓' : s.id + 1}</span>
+                  <span className="st-wizard-tab__title">{s.title}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-      {hasSaved && (
-        <p className="st-notice" role="status">
-          Loaded your saved selections from Neon. All wizard steps are unlocked—edit any step or jump straight to AI Writer.
-        </p>
-      )}
-      {activeError && <p className="st-error" role="alert">{activeError}</p>}
+        <div className="st-wizard-main">
+          {hasSaved && (
+            <p className="st-notice" role="status">
+              Loaded your saved selections from Neon. All wizard steps are unlocked—edit any step or jump straight to AI Writer.
+            </p>
+          )}
+          {activeError && <p className="st-error" role="alert">{activeError}</p>}
 
       <fieldset className={`st-step ${step === 0 ? '' : 'is-hidden'}`}>
         <legend><span>1</span> Your brand</legend>
@@ -680,6 +690,43 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
           <SubmitButton />
         </div>
       </fieldset>
+        </div>
+
+        <aside className="st-wizard-summary" aria-label="Store blueprint summary">
+          <div className="st-summary-card">
+            <span className="st-badge">Live Blueprint</span>
+            <h3>Store configuration</h3>
+            <dl className="st-summary-list">
+              <div>
+                <dt>Category</dt>
+                <dd>{activePurpose?.label ?? selectedPurpose}</dd>
+              </div>
+              <div>
+                <dt>Design template</dt>
+                <dd>{activeTemplate ? activeTemplate.name : 'AI Design Engine'}</dd>
+              </div>
+              <div>
+                <dt>Current step</dt>
+                <dd>{STEPS[step]?.title} ({step + 1}/{STEPS.length})</dd>
+              </div>
+            </dl>
+            {activeTemplate && (
+              <div className="st-summary-theme">
+                <span className="st-swatch" style={{ background: activeTemplate.theme.primary }} title="Primary" />
+                <span className="st-swatch" style={{ background: activeTemplate.theme.accent }} title="Accent" />
+                <span className="st-swatch" style={{ background: activeTemplate.theme.background }} title="Background" />
+                <small>{activeTemplate.theme.font} · {activeTemplate.pageCount} pages</small>
+              </div>
+            )}
+            <ul className="st-summary-perks">
+              <li>DDD Next.js codebase export</li>
+              <li>Live draft &amp; version history</li>
+              <li>AI page &amp; section assistant</li>
+              <li>VTEX, Searchspring &amp; Google OAuth</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
     </form>
   );
 }
