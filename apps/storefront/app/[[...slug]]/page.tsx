@@ -10,7 +10,7 @@ import { cmsContext } from '../../lib/cms';
 import { matchRoute, resolveSections } from '../../lib/resolve';
 import { LandingPage } from '../landing-page';
 import { NotConnected, StoreShell } from '../store-shell';
-import { canManageStore } from '../../lib/studio-access';
+import { canManageStore, filterManageable } from '../../lib/studio-access';
 
 // Every request renders from the store's current selection and published pages.
 export const dynamic = 'force-dynamic';
@@ -54,7 +54,8 @@ export default async function StorePage({ params, searchParams }: Props) {
   // Plain "/" without "?store=" renders the Trika LandingPage only outside embedded edit previews.
   if (slug.length === 0 && !query['store'] && !isEmbedReq) {
     const [user, stores] = await Promise.all([getSessionUser(), listStores().catch(() => [])]);
-    const userStores = stores.filter((s) => !isBuiltInDemoStore(s.id));
+    const nonDemo = stores.filter((s) => !isBuiltInDemoStore(s.id));
+    const userStores = user ? await filterManageable(user, nonDemo) : [];
     return <LandingPage user={user} storeCount={userStores.length} />;
   }
 
