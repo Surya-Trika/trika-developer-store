@@ -1,6 +1,7 @@
 import {
   money,
   AccountExistsError,
+  decodeEntities,
   InvalidCredentialsError,
   NotSupportedError,
   type ShopperAuth,
@@ -190,18 +191,20 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
     const brand = p.properties
       ?.find((x) => x.attributeFQN?.toLowerCase().endsWith('~brand'))
       ?.values?.[0]?.stringValue;
+    // Kibo stores names HTML-encoded (e.g. 1&quot;); descriptions stay HTML, everything shown as text is decoded.
+    const name = decodeEntities(p.content?.productName) ?? p.productCode;
     const stock = p.inventoryInfo;
     return {
       id: p.productCode,
       slug: p.productCode,
-      name: p.content?.productName ?? p.productCode,
-      brand,
+      name,
+      brand: decodeEntities(brand),
       description: p.content?.productFullDescription,
       price: money(price, currency),
       listPrice: list && list > price ? money(list, currency) : undefined,
       images: (p.content?.productImages ?? []).map((i) => ({
         url: absolute(i.imageUrl),
-        alt: i.altText || p.content?.productName || p.productCode,
+        alt: decodeEntities(i.altText) || name,
       })),
       inStock: !stock?.manageStock || (stock.onlineStockAvailable ?? 0) > 0,
       categoryIds: (p.categories ?? []).map((c) => String(c.categoryId)),
@@ -219,7 +222,7 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
         out.push({
           id: String(c.categoryId),
           slug: c.categoryCode || c.content?.slug || String(c.categoryId),
-          name: c.content?.name ?? String(c.categoryId),
+          name: decodeEntities(c.content?.name) ?? String(c.categoryId),
           parentId,
         });
         walk(c.childrenCategories, String(c.categoryId));
@@ -238,8 +241,8 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
         return {
           id: i.id,
           productId: i.product.productCode,
-          name: i.product.name ?? i.product.productCode,
-          image: i.product.imageUrl ? { url: absolute(i.product.imageUrl), alt: i.product.name ?? '' } : undefined,
+          name: decodeEntities(i.product.name) ?? i.product.productCode,
+          image: i.product.imageUrl ? { url: absolute(i.product.imageUrl), alt: decodeEntities(i.product.name) ?? '' } : undefined,
           quantity: i.quantity,
           unitPrice: money(unit, cur),
           total: money(i.subtotal ?? unit * i.quantity, cur),
@@ -260,7 +263,9 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
           { code: slug },
         );
         return data.product ? mapProduct(data.product) : null;
-      } catch {
+      } catch (error) {
+        // Not found is an answer (the page shows "Product not found"); anything else (auth, network) is a fault to see in the logs.
+        if (!/not found/i.test((error as Error).message)) console.error(`Kibo getProduct(${slug}) failed`, error);
         return null;
       }
     },
@@ -310,8 +315,8 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
         pageSize,
         facets: (r.facets ?? []).map((f) => ({
           key: f.field,
-          label: f.label,
-          values: f.values.map((v) => ({ value: v.value, label: v.label, count: v.count })),
+          label: decodeEntities(f.label),
+          values: f.values.map((v) => ({ value: v.value, label: decodeEntities(v.label), count: v.count })),
         })),
       };
     },
@@ -391,7 +396,7 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       const res = await rest<{ items?: KiboLocation[] }>('/api/commerce/storefront/locationUsageTypes/SP/locations?pageSize=200');
       return (res.items ?? []).map((l) => ({
         id: l.code,
-        name: l.name ?? l.code,
+        name: decodeEntities(l.name) ?? l.code,
         address: [l.address?.address1, l.address?.cityOrTown, [l.address?.stateOrProvince, l.address?.postalOrZipCode].filter(Boolean).join(' ')]
           .filter(Boolean)
           .join(', '),
