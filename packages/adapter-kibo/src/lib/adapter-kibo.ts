@@ -3,7 +3,6 @@ import {
   AccountExistsError,
   decodeEntities,
   InvalidCredentialsError,
-  NotSupportedError,
   type ShopperAuth,
   requireSettings,
   type AdapterInfo,
@@ -73,6 +72,15 @@ const SORTS: Record<SortOption, string> = {
   newest: 'createDate desc',
 };
 
+/**
+ * Template collections on tenants without a tenant~collection property. Kibo search
+ * has no sales-rank or on-sale field, so the others keep Kibo's default (relevance) order.
+ */
+const COLLECTION_SORTS: Record<string, string> = {
+  new: 'createDate desc',
+  newest: 'createDate desc',
+};
+
 const PRODUCT_FIELDS = `
   productCode
   content { productName productFullDescription productImages { imageUrl altText } }
@@ -96,6 +104,8 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
   const currency = settings['KIBO_CURRENCY'] || 'USD';
 
   let token: { value: string; expiresAt: number } | null = null;
+  /** Whether this tenant defines the tenant~collection product property; unknown until the first collection query. */
+  let collectionProperty: boolean | undefined;
 
   /** App-level OAuth token (client credentials), cached until shortly before expiry. */
   async function getToken(): Promise<string> {
@@ -279,14 +289,18 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
         if (!cat) return { items: [], total: 0, page, pageSize, facets: [] };
         filters.push(`categoryId req ${cat.id}`);
       }
-      // Collections map to a Kibo product property, e.g. tenant~collection eq new.
-      if (q.collection) filters.push(`properties.tenant~collection eq ${q.collection}`);
+      // A collection is a Kibo product property (tenant~collection eq new) on tenants that define one.
+      // Elsewhere Kibo rejects that filter, so template collections ("new", "bestsellers") become a sort instead.
+      const collection = q.collection?.toLowerCase();
+      const useProperty = Boolean(collection) && collectionProperty !== false && /^[\w-]+$/.test(collection ?? '');
+      if (useProperty) filters.push(`properties.tenant~collection eq ${collection}`);
+      const collectionSort = collection && !useProperty ? COLLECTION_SORTS[collection] : undefined;
 
       const facetValueFilter = Object.entries(q.filters ?? {})
         .flatMap(([key, values]) => values.map((v) => `${key}:${v}`))
         .join(',');
 
-      const data = await gql<{
+      const search = (filter: string[], collectionSortBy: string | undefined) => gql<{
         productSearch: { totalCount: number; items: KiboProduct[]; facets?: KiboFacet[] };
       }>(
         `query ($query: String, $filter: String, $startIndex: Int, $pageSize: Int, $sortBy: String, $facetValueFilter: String) {
@@ -299,13 +313,24 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
         }`,
         {
           query: q.text,
-          filter: filters.join(' and ') || undefined,
+          filter: filter.join(' and ') || undefined,
           startIndex: (page - 1) * pageSize,
           pageSize,
-          sortBy: (q.sort && SORTS[q.sort]) || undefined,
+          sortBy: (q.sort && SORTS[q.sort]) || collectionSortBy || undefined,
           facetValueFilter: facetValueFilter || undefined,
         },
       );
+
+      let data;
+      try {
+        data = await search(filters, collectionSort);
+        if (useProperty) collectionProperty = true;
+      } catch (error) {
+        // "... is an unknown search field": this tenant has no collection property. Remember that and sort instead.
+        if (!useProperty || !/unknown search field|unable to find field/i.test((error as Error).message)) throw error;
+        collectionProperty = false;
+        data = await search(filters.slice(0, -1), COLLECTION_SORTS[collection ?? '']);
+      }
 
       const r = data.productSearch;
       return {
@@ -329,15 +354,30 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
 
     async getCart(cartId) {
       try {
-        return mapCart(await rest<KiboCart>(`/api/commerce/carts/${cartId}`));
+        // Kibo answers an unknown cart id with 200 and a null body.
+        const cart = await rest<KiboCart | null>(`/api/commerce/carts/${encodeURIComponent(cartId)}`);
+        return cart?.id ? mapCart(cart) : null;
       } catch {
         return null;
       }
     },
 
-    async createCart() {
-      // Anonymous carts need a shopper (user claims) token; planned for the next phase.
-      throw new NotSupportedError('kibo', 'Creating a cart without shopper auth');
+    async createCart(shopper) {
+      // Kibo carts belong to a shopper: the signed-in customer, else a fresh anonymous shopper.
+      // Only creating the cart needs the shopper's token (x-vol-user-claims); every later
+      // cart call works by cart id with the app token, so the token is not kept.
+      const customerToken =
+        shopper?.accessToken && (shopper.accessTokenExpiresAt ?? Infinity) > Date.now() + 60_000 ? shopper.accessToken : undefined;
+      const claims =
+        customerToken ?? (await rest<{ accessToken: string }>('/api/commerce/customer/authtickets/anonymousshopper')).accessToken;
+      // PUT on the current cart saves it (GET only returns an unsaved cart without an id).
+      const cart = await rest<KiboCart>('/api/commerce/carts/current', {
+        method: 'PUT',
+        headers: { 'x-vol-user-claims': claims },
+        body: '{}',
+      });
+      if (!cart?.id) throw new Error('Kibo did not return a cart id');
+      return mapCart(cart);
     },
 
     async addToCart(cartId, productCode, quantity) {

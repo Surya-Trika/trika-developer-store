@@ -34,7 +34,11 @@ export interface CommerceAdapter {
   listCategories(): Promise<Category[]>;
   getCategory(slug: string): Promise<Category | null>;
   getCart(cartId: string): Promise<Cart | null>;
-  createCart(): Promise<Cart>;
+  /**
+   * A new, empty cart. `shopper` is the signed-in shopper, if any: platforms with
+   * customer accounts (Kibo) make the cart theirs; others ignore it.
+   */
+  createCart(shopper?: ShopperAuth): Promise<Cart>;
   addToCart(cartId: string, productId: string, quantity: number): Promise<Cart>;
   updateCartLine(cartId: string, lineId: string, quantity: number): Promise<Cart>;
   removeCartLine(cartId: string, lineId: string): Promise<Cart>;

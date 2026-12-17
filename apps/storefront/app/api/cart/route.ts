@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { adapterFor } from '../../../lib/stores';
 import { currentCartId, currentStore, setCartId } from '../../../lib/request';
+import { getShopperSession } from '../../../lib/shopper-session';
 
 /**
  * Cart form handler (no client JavaScript needed).
@@ -16,7 +17,9 @@ export async function POST(request: NextRequest) {
   // The cart id is kept in the shopper's session (identity service), not in a cookie of its own.
   let cartId = await currentCartId(store.id);
   if (!cartId || !(await adapter.getCart(cartId))) {
-    cartId = (await adapter.createCart()).id;
+    // A signed-in shopper's cart is made theirs on platforms with customer accounts (Kibo).
+    const shopper = await getShopperSession(store.id);
+    cartId = (await adapter.createCart(shopper?.kind === 'account' ? shopper.auth : undefined)).id;
     await setCartId(store.id, cartId);
   }
 
