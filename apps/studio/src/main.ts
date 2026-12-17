@@ -24,6 +24,7 @@ import {
   markStoreConnected,
   renameStore,
   resolveStore,
+  updateStorePackages,
 } from './registry';
 import { loadStoreSecrets, saveStoreSecrets } from './secrets';
 import { queueStoreCreation, readGeneration, runStoreGeneration, stackOptions, testConnection } from './setup';
@@ -102,6 +103,13 @@ app.patch('/stores/:storeId', async (request) => {
   const { storeId } = StoreParams.parse(request.params);
   const { name } = z.object({ name: z.string().trim().min(2).max(40) }).parse(request.body);
   if (!(await renameStore(storeId, name))) throw badRequest('This store cannot be renamed');
+  return { ok: true };
+});
+
+app.put('/stores/:storeId/packages', async (request) => {
+  const { storeId } = StoreParams.parse(request.params);
+  const { packages } = z.object({ packages: z.array(z.string().min(1).max(64)).max(30) }).parse(request.body);
+  if (!(await updateStorePackages(storeId, packages))) throw notFound('Store not found');
   return { ok: true };
 });
 

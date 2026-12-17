@@ -127,6 +127,19 @@ async function saveStore(updated: StoreConfig): Promise<void> {
   await forgetStoreConfig(updated.id);
 }
 
+/** Updates a store's selected packages/integrations and notifies downstream services. */
+export async function updateStorePackages(storeId: string, packages: string[]): Promise<boolean> {
+  const store = await getStore(storeId);
+  if (!store) return false;
+  const updated: StoreConfig = {
+    ...store,
+    stack: { ...store.stack, packages: [...new Set(packages)] },
+  };
+  await saveStore(updated);
+  await emit(TOPICS.stores, { type: 'store.connected', storeId }, storeId);
+  return true;
+}
+
 /** Deletes a user-created store and its encrypted secrets. Its site files are removed by cms (store.deleted). */
 export async function deleteStore(storeId: string): Promise<boolean> {
   if (DEMO_IDS.has(storeId)) return false;

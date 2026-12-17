@@ -18,7 +18,15 @@ export default async function AccountPage({
   const { store, site, adapter, adapterError, cartId } = await loadStoreRequest();
   if (!adapter) return <NotConnected store={store} message={adapterError ?? 'Unknown error'} />;
   const shopper = await getShopperUser(store.id);
-  const options = { accounts: Boolean(adapter.signIn), canRegister: Boolean(adapter.register) };
+  const pkgs = store.stack.packages ?? [];
+  const hasAuthChoice = pkgs.some((p) => p.startsWith('auth-'));
+  const allowVtex = !hasAuthChoice || pkgs.includes('auth-vtex');
+  const options = {
+    accounts: allowVtex && Boolean(adapter.signIn),
+    canRegister: allowVtex && Boolean(adapter.register),
+    canOtp: allowVtex && Boolean(adapter.requestSignInCode),
+    canGoogle: pkgs.includes('auth-google'),
+  };
   const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : '/account';
 
   const context = { storeId: store.id, storeName: store.name, path: '/account', searchParams: {} };
@@ -46,10 +54,14 @@ export default async function AccountPage({
             </>
           ) : (
             <>
-              <span className="ts-pill">Shopper account</span>
+              <span className="ts-pill">{store.stack.adapter === 'vtex' ? 'VTEX ID Login' : 'Shopper account'}</span>
               <h1 className="ts-section__heading">{options.accounts ? `Sign in to ${store.name}` : `Your details for ${store.name}`}</h1>
               <p className="ts-muted">
-                {options.accounts ? 'Sign in with your account, or create one, for faster checkout.' : 'Save your details for faster checkout.'}
+                {store.stack.adapter === 'vtex'
+                  ? `Sign in with your VTEX account to access ${store.name}.`
+                  : options.accounts
+                    ? 'Sign in with your account, or create one, for faster checkout.'
+                    : 'Save your details for faster checkout.'}
               </p>
               <ShopperAuthForms options={options} next={safeNext} error={error} initialMode={mode === 'register' ? 'register' : 'signin'} />
             </>

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formatMoney } from '@trika/commerce-sdk';
+import { PdpGallery } from './pdp-gallery';
 import { defineComponent } from './types';
 import { ProductCard } from './product-card';
 import { sanitizeHtml } from './sanitize';
@@ -34,6 +35,7 @@ export const siteHeader = defineComponent({
     logo: z.string().min(1),
     logoUrl: z.string().optional(),
     links: z.array(Link).default([]),
+    extraLinks: z.array(Link).default([]),
     showSearch: z.boolean().default(true),
     /** Off when a mega menu below the header shows the categories instead. */
     showNav: z.boolean().default(true),
@@ -55,10 +57,12 @@ export const siteHeader = defineComponent({
             .slice(0, 6)
             .map((c) => ({ label: c.name, href: `/c/${c.slug}` }))
         : [];
-    const links =
+    const baseLinks =
       liveCategories.length > 0 && (props.links.length === 0 || isDefaultStubLinks)
         ? liveCategories
         : props.links;
+    const seenHrefs = new Set(baseLinks.map((l) => l.href));
+    const links = [...baseLinks, ...props.extraLinks.filter((l) => !seenHrefs.has(l.href))];
     const homeParams = new URLSearchParams();
     if (context.storeId) homeParams.set('store', context.storeId);
     if (context.preview) homeParams.set('preview', 'draft');
@@ -111,6 +115,7 @@ export const hero = defineComponent({
     eyebrow: z.string().optional(),
     heading: z.string().min(1),
     subheading: z.string().optional(),
+    imageUrl: z.string().optional(),
     ctaLabel: z.string().optional(),
     ctaHref: z.string().optional(),
     align: z.enum(['left', 'center']).default('left'),
@@ -119,6 +124,8 @@ export const hero = defineComponent({
   data: [],
   render: ({ props }) => (
     <section className={`ts-hero ts-hero--${props.tone} ts-hero--${props.align}`}>
+      <img className="ts-hero__bg" src={props.imageUrl?.trim() || '/images/default-hero.svg'} alt="" aria-hidden="true" />
+      <div className="ts-hero__scrim" aria-hidden="true" />
       <div className="ts-hero__inner">
         {props.eyebrow && <p className="ts-hero__eyebrow">{props.eyebrow}</p>}
         <h1 className="ts-hero__heading">{props.heading}</h1>
@@ -355,9 +362,7 @@ export const productDetail = defineComponent({
     const labels = context.labels;
     return (
       <section className="ts-pdp">
-        <div className="ts-pdp__media">
-          {p.images.map((img) => <img key={img.url} src={img.url} alt={img.alt} />)}
-        </div>
+        <PdpGallery images={p.images} name={p.name} />
         <div className="ts-pdp__info">
           {p.brand && <p className="ts-card__brand">{p.brand}</p>}
           <h1 className="ts-pdp__name">{p.name}</h1>
@@ -686,11 +691,7 @@ export const mediaSpotlight = defineComponent({
         )}
       </div>
       <div className="ts-spotlight__media">
-        {props.imageUrl ? (
-          <img src={props.imageUrl} alt={props.heading} />
-        ) : (
-          <div className="ts-spotlight__placeholder">Visual Spotlight</div>
-        )}
+        <img src={props.imageUrl?.trim() || '/images/default-spotlight.svg'} alt={props.heading} />
       </div>
     </section>
   ),

@@ -1,7 +1,8 @@
 import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ApiError } from './api';
-import { LEGACY_USER_COOKIE } from './auth';
+import { getSessionUser, LEGACY_USER_COOKIE } from './auth';
+import { startShopperSession } from './shopper-session';
 import { exchangeGoogleCode } from './users';
 
 /**
@@ -14,10 +15,28 @@ export async function handleGoogleCallback(request: NextRequest, callbackPath: s
   if (!code) return NextResponse.redirect(new URL('/login?error=oauth_failed', request.url));
 
   const redirectUri = new URL(callbackPath, request.url).toString();
+  const nextPath = request.cookies.get('oauth_next')?.value ?? '';
+  const storeId = request.cookies.get('oauth_store')?.value ?? '';
+
   try {
     const { storeCount } = await exchangeGoogleCode(code, redirectUri);
-    const response = NextResponse.redirect(new URL(storeCount > 0 ? '/studio/stores' : '/studio', request.url));
+    if (storeId) {
+      const user = await getSessionUser();
+      if (user) {
+        await startShopperSession(storeId, {
+          kind: 'account',
+          name: user.name,
+          email: user.email,
+          auth: { customerId: user.email, email: user.email },
+        }).catch(() => undefined);
+      }
+    }
+    const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : null;
+    const target = safeNext ?? (storeCount > 0 ? '/studio/stores' : '/studio');
+    const response = NextResponse.redirect(new URL(target, request.url));
     response.cookies.delete(LEGACY_USER_COOKIE);
+    if (request.cookies.has('oauth_next')) response.cookies.delete('oauth_next');
+    if (request.cookies.has('oauth_store')) response.cookies.delete('oauth_store');
     return response;
   } catch (error) {
     // identity replies with the old error codes (token_failed, userinfo_failed, no_email, oauth_failed).

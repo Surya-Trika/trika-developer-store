@@ -1,9 +1,14 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { LEGACY_SHOPPER_COOKIE } from '../../../../lib/auth';
+import { signOutShopper } from '../../../../lib/shopper-auth';
 import { discardDraft, editDraft, publishDraft, rollback, type EditOp } from '../../../../lib/site-store';
-import { renameStore } from '../../../../lib/stores';
+import { getStore, renameStore, updateStorePackages } from '../../../../lib/stores';
 import { requireStoreAccess } from '../../../../lib/studio-access';
+import { generatePageProposal, generateSectionProposal, type AiSectionProposal } from './ai-section';
 
 /**
  * Page-builder form actions. The cms service owns the draft: each action
@@ -94,4 +99,130 @@ export async function rollbackAction(form: FormData) {
     redirect(back(storeId, { error: (error as Error).message }));
   }
   redirect(back(storeId, { notice: `Version ${version} restored as version ${published}` }));
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  proposal?: AiSectionProposal;
+}
+
+export interface AiChatState {
+  messages: AiChatMessage[];
+  error: string | null;
+}
+
+export async function generateAiSectionAction(prev: AiChatState, form: FormData): Promise<AiChatState> {
+  const storeId = String(form.get('storeId') ?? '');
+  const pageKey = String(form.get('page') ?? 'home');
+  const prompt = String(form.get('prompt') ?? '').trim();
+  if (!prompt) return { ...prev, error: 'Describe the section you want to create.' };
+  await requireStoreAccess(storeId);
+  const store = await getStore(storeId);
+  const proposal = await generateSectionProposal(prompt, store?.name ?? 'Storefront', pageKey);
+  return {
+    error: null,
+    messages: [
+      ...prev.messages,
+      { role: 'user', text: prompt },
+      { role: 'assistant', text: proposal.summary, proposal },
+    ],
+  };
+}
+
+export async function addAiSectionAction(form: FormData) {
+  const storeId = String(form.get('storeId') ?? '');
+  const pageKey = String(form.get('page') ?? 'home');
+  const component = String(form.get('component') ?? '');
+  const propsRaw = String(form.get('propsJson') ?? '{}');
+  await requireStoreAccess(storeId);
+
+  let sectionId: string | undefined;
+  try {
+    const addForm = new FormData();
+    addForm.set('storeId', storeId);
+    addForm.set('page', pageKey);
+    addForm.set('component', component);
+    const added = await editDraft(storeId, 'add', addForm);
+    sectionId = added.section;
+
+    if (sectionId) {
+      const parsed = JSON.parse(propsRaw) as Record<string, unknown>;
+      const updateForm = new FormData();
+      updateForm.set('storeId', storeId);
+      updateForm.set('page', pageKey);
+      updateForm.set('section', sectionId);
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v === undefined || v === null) continue;
+        if (typeof v === 'boolean') {
+          if (v) updateForm.set(`prop.${k}`, 'on');
+        } else if (typeof v === 'object') {
+          updateForm.set(`prop.${k}`, JSON.stringify(v));
+        } else {
+          updateForm.set(`prop.${k}`, String(v));
+        }
+      }
+      await editDraft(storeId, 'update', updateForm);
+    }
+  } catch (error) {
+    redirect(back(storeId, { page: pageKey, error: (error as Error).message.slice(0, 200) }));
+  }
+  redirect(back(storeId, { page: pageKey, section: sectionId, notice: `Added AI ${component} section` }));
+}
+
+export async function updateIntegrationsAction(form: FormData) {
+  const storeId = String(form.get('storeId') ?? '');
+  await requireStoreAccess(storeId);
+  const packages = form.getAll('packages').filter((v): v is string => typeof v === 'string' && v.length > 0);
+  try {
+    const store = await getStore(storeId);
+    await updateStorePackages(storeId, packages);
+    if (store) await signOutShopper(store).catch(() => undefined);
+    (await cookies()).delete(LEGACY_SHOPPER_COOKIE);
+    revalidatePath('/', 'layout');
+  } catch (error) {
+    redirect(back(storeId, { page: 'integrations', error: (error as Error).message.slice(0, 200) }));
+  }
+  redirect(back(storeId, { page: 'integrations', notice: 'Integrations & packages saved (shopper signed out)', t: String(Date.now()) }));
+}
+
+export async function createAiPageAction(form: FormData) {
+  const storeId = String(form.get('storeId') ?? '');
+  const prompt = String(form.get('prompt') ?? '').trim();
+  await requireStoreAccess(storeId);
+  if (!prompt) {
+    redirect(back(storeId, { page: 'new-page', error: 'Describe the page you want to create.' }));
+  }
+  const store = await getStore(storeId);
+  const proposal = await generatePageProposal(prompt, store?.name ?? 'Storefront');
+  const addForm = new FormData();
+  addForm.set('storeId', storeId);
+  addForm.set('page', proposal.slug);
+  addForm.set('title', proposal.title);
+  addForm.set('slug', proposal.slug);
+  addForm.set('sectionsJson', JSON.stringify(proposal.sections));
+  let createdId = proposal.slug;
+  let notice = `Created "${proposal.title}"`;
+  try {
+    const res = await editDraft(storeId, 'add-page', addForm);
+    if (res.section) createdId = res.section;
+    notice = res.notice;
+  } catch (error) {
+    redirect(back(storeId, { page: 'new-page', error: (error as Error).message.slice(0, 200) }));
+  }
+  redirect(back(storeId, { page: createdId, notice }));
+}
+
+export async function removePageAction(form: FormData) {
+  const storeId = String(form.get('storeId') ?? '');
+  const pageKey = String(form.get('page') ?? '');
+  await requireStoreAccess(storeId);
+  let notice = 'Page deleted';
+  try {
+    const res = await editDraft(storeId, 'remove-page', form);
+    notice = res.notice;
+  } catch (error) {
+    redirect(back(storeId, { page: pageKey, error: (error as Error).message.slice(0, 200) }));
+  }
+  redirect(back(storeId, { page: 'home', notice }));
 }

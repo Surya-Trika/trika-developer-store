@@ -13,8 +13,14 @@ async function SectionView({ item, context }: { item: ResolvedSection; context: 
   // Props were validated on publish; parse again so defaults are applied.
   const parsed = def.props.safeParse(item.section.props);
   if (!parsed.success) return null;
+  const isContentEditable = item.data.kind === 'none';
   return (
-    <div data-section-id={item.section.id} data-component={item.section.component}>
+    <div
+      data-section-id={item.section.id}
+      data-component={item.section.component}
+      data-content-editable={isContentEditable ? '1' : '0'}
+      data-section-label={def.label}
+    >
       {await def.render({ props: parsed.data, data: item.data, context })}
     </div>
   );

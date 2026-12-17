@@ -28,7 +28,7 @@ export async function getBuilderData(storeId: string): Promise<BuilderData> {
   return api.get<BuilderData>(`/cms/stores/${seg(storeId)}/builder`);
 }
 
-export type EditOp = 'move' | 'remove' | 'add' | 'update' | 'theme' | 'add-cms-sections';
+export type EditOp = 'move' | 'remove' | 'add' | 'update' | 'theme' | 'add-cms-sections' | 'add-page' | 'remove-page';
 
 /**
  * Sends one page-builder form to the cms service. The form's fields go as

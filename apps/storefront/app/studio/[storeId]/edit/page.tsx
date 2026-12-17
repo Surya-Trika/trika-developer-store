@@ -5,9 +5,10 @@ import { componentRegistry } from '@trika/components';
 import type { Section, SiteVersion } from '@trika/page-schema';
 import { ADDABLE, fieldLabel, fieldsFor } from '../../../../lib/builder/fields';
 import { getBuilderData } from '../../../../lib/site-store';
-import { adapterFor, getStore, storeAccount } from '../../../../lib/stores';
+import { adapterFor, getStore, setupOptions, storeAccount } from '../../../../lib/stores';
 import { requireStoreAccess } from '../../../../lib/studio-access';
 import { BackButton } from '../../back-button';
+import { VtexLoginBox } from '../../vtex-login-box';
 import { connectStoreAction, resetPlatformAccountAction } from '../actions';
 import { KiboAccountPanel } from './kibo-account-panel';
 import {
@@ -15,14 +16,19 @@ import {
   discardAction,
   moveSectionAction,
   publishAction,
+  removePageAction,
   removeSectionAction,
   rollbackAction,
   updateSectionAction,
   updateThemeAction,
 } from './actions';
 import { ArchitectureDiagram } from './architecture-diagram';
+import { AiPageForm } from './ai-page-form';
+import { AiSectionBot } from './ai-section-bot';
+import { ImageField } from './image-field';
+import { IntegrationsPanel } from './integrations-panel';
 import { PreviewFrame } from './preview-frame';
-import { PreviewSync } from './preview-sync';
+import { PreviewSync, ScrollIntoView } from './preview-sync';
 import { ThemePatternEditor } from './theme-pattern-editor';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +36,7 @@ export const metadata: Metadata = { title: 'Page builder | Studio' };
 
 interface Props {
   params: Promise<{ storeId: string }>;
-  searchParams: Promise<{ page?: string; section?: string; notice?: string; error?: string; previewPath?: string; sync?: string }>;
+  searchParams: Promise<{ page?: string; section?: string; notice?: string; error?: string; previewPath?: string; sync?: string; t?: string }>;
 }
 
 const label = fieldLabel;
@@ -96,11 +102,13 @@ export default async function BuilderPage({ params, searchParams }: Props) {
       <PreviewSync
         storeId={storeId}
         currentPageKey={pageKey}
-        pages={draft.pages.map((p) => ({ id: p.id, type: p.type, path: p.path }))}
+        pages={draft.pages.map((p) => ({ id: p.id, type: p.type, path: p.path, sectionIds: p.sections.map((s) => s.id) }))}
+        headerSectionIds={draft.chrome.header.map((s) => s.id)}
+        footerSectionIds={draft.chrome.footer.map((s) => s.id)}
       />
       <header className="st-top">
         <BackButton href="/studio/stores" />
-        <Link className="st-logo" href="/studio">Trika Developer Store</Link>
+        <Link className="st-logo" href="/studio">NexGen</Link>
         <span className="st-top__tag">Page builder</span>
         <strong className="st-builder__store">{store.name}</strong>
         <span className={`st-status ${exists ? 'is-draft' : ''}`}>
@@ -127,6 +135,9 @@ export default async function BuilderPage({ params, searchParams }: Props) {
               {p.title} <small>{p.path ?? p.type}</small>
             </Link>
           ))}
+          <Link href={editUrl({ page: 'new-page' })} className={`st-nav-ai ${pageKey === 'new-page' ? 'is-active' : ''}`}>
+            + New AI page <small>AI</small>
+          </Link>
           <h3>Site</h3>
           <Link href={editUrl({ page: 'header' })} className={pageKey === 'header' ? 'is-active' : ''}>Header</Link>
           <Link href={editUrl({ page: 'footer' })} className={pageKey === 'footer' ? 'is-active' : ''}>Footer</Link>
@@ -139,6 +150,10 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           {store.stack.adapter === 'kibo' && (
             <Link href={editUrl({ page: 'kibo' })} className={pageKey === 'kibo' ? 'is-active' : ''}>Kibo account</Link>
           )}
+          <h3>Integrations</h3>
+          <Link href={editUrl({ page: 'integrations' })} className={pageKey === 'integrations' ? 'is-active' : ''}>
+            Packages &amp; login <small>{(store.stack.packages ?? []).length} active</small>
+          </Link>
           <h3>Versions</h3>
           <ul className="st-versions">
             {versions.map((v) => (
@@ -203,35 +218,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                       placeholder={`e.g. mystore (defaults to ${DEFAULT_VTEX_ACCOUNT})`}
                     />
                   </label>
-                  <div className="st-theme-grid">
-                    <label className="st-field">
-                      Environment
-                      <input
-                        name="cred.VTEX_ENVIRONMENT"
-                        type="text"
-                        defaultValue={secrets['VTEX_ENVIRONMENT'] ?? 'vtexcommercestable'}
-                        placeholder="vtexcommercestable"
-                      />
-                    </label>
-                    <label className="st-field">
-                      Currency code
-                      <input
-                        name="cred.VTEX_CURRENCY"
-                        type="text"
-                        defaultValue={secrets['VTEX_CURRENCY'] ?? 'USD'}
-                        placeholder="USD"
-                      />
-                    </label>
-                    <label className="st-field">
-                      Sales channel
-                      <input
-                        name="cred.VTEX_SALES_CHANNEL"
-                        type="text"
-                        defaultValue={secrets['VTEX_SALES_CHANNEL'] ?? '1'}
-                        placeholder="1"
-                      />
-                    </label>
-                  </div>
+                  <VtexLoginBox defaultAccount={DEFAULT_VTEX_ACCOUNT} hasExistingToken={Boolean(secrets['VTEX_AUTH_COOKIE'])} />
                   <div className="st-inline">
                     <button className="st-submit" type="submit">Test &amp; connect VTEX</button>
                   </div>
@@ -247,6 +234,20 @@ export default async function BuilderPage({ params, searchParams }: Props) {
             );
           })() : pageKey === 'kibo' && store.stack.adapter === 'kibo' ? (
             <KiboAccountPanel storeId={storeId} account={await storeAccount(storeId).catch(() => null)} />
+          ) : pageKey === 'integrations' ? await (async () => {
+            const { stacks } = await setupOptions();
+            const stack = stacks.find((s) => s.id === store.stack.adapter);
+            return (
+              <IntegrationsPanel
+                key={(store.stack.packages ?? []).join(',')}
+                storeId={storeId}
+                platformLabel={stack?.label ?? store.stack.adapter.toUpperCase()}
+                packages={stack?.packages ?? []}
+                selectedPackages={store.stack.packages ?? []}
+              />
+            );
+          })() : pageKey === 'new-page' ? (
+            <AiPageForm storeId={storeId} />
           ) : pageKey === 'theme' ? (() => {
             const headerSection = draft.chrome.header.find((s) => s.component === 'site-header');
             const currentLogo = typeof headerSection?.props['logo'] === 'string' ? headerSection.props['logo'] : store.name;
@@ -276,12 +277,20 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           })() : (
             <>
               <div className="st-panel">
-                <h2>{pageKey === 'header' ? 'Header' : pageKey === 'footer' ? 'Footer' : page?.title} sections</h2>
+                <div className="st-ai-bot__head">
+                  <h2>{pageKey === 'header' ? 'Header' : pageKey === 'footer' ? 'Footer' : page?.title} sections</h2>
+                  {page && page.type === 'content' && (
+                    <form action={removePageAction}>
+                      {hidden()}
+                      <button type="submit" className="st-danger-btn">Delete page</button>
+                    </form>
+                  )}
+                </div>
                 {page && <p className="st-muted">Layout: {page.layout}</p>}
                 <ol className="st-sections">
                   {sections.map((s, i) => (
                     <li key={s.id} className={s.id === q.section ? 'is-active' : ''}>
-                      <Link href={editUrl({ page: pageKey, section: s.id })} className="st-sections__name">
+                      <Link href={editUrl(s.id === q.section ? { page: pageKey } : { page: pageKey, section: s.id })} className="st-sections__name">
                         <strong>{componentRegistry[s.component]?.label ?? s.component}</strong>
                         <small>{String(s.props['heading'] ?? s.props['text'] ?? s.props['logo'] ?? s.id).slice(0, 60)}</small>
                       </Link>
@@ -302,8 +311,11 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                 </form>
               </div>
 
+              {page && <AiSectionBot storeId={storeId} pageKey={pageKey} />}
+
               {selected && (
-                <form action={updateSectionAction} className="st-panel">
+                <form action={updateSectionAction} className="st-panel st-section-editor" id="section-editor">
+                  {q.sync === '1' && <ScrollIntoView key={selected.id} targetId="section-editor" />}
                   {hidden({ section: selected.id })}
                   <h2>{componentRegistry[selected.component]?.label}</h2>
                   <p className="st-muted">{componentRegistry[selected.component]?.description}</p>
@@ -330,6 +342,17 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                     }
                     if (f.kind === 'number') {
                       return <label key={f.key} className="st-field">{label(f.key)}<input type="number" name={`prop.${f.key}`} defaultValue={value === undefined ? '' : String(value)} /></label>;
+                    }
+                    if (f.key === 'imageUrl') {
+                      return (
+                        <ImageField
+                          key={`${selected.id}.${f.key}`}
+                          name={`prop.${f.key}`}
+                          label={label(f.key)}
+                          defaultValue={String(value ?? '')}
+                          defaultPreview={selected.component === 'hero' ? '/images/default-hero.svg' : '/images/default-spotlight.svg'}
+                        />
+                      );
                     }
                     return (
                       <label key={f.key} className="st-field"><span>{label(f.key)}{f.optional && <small> (optional)</small>}</span>
@@ -365,11 +388,13 @@ export default async function BuilderPage({ params, searchParams }: Props) {
             </section>
 
             <section className="st-builder__preview">
-              <div className="st-builder__preview-bar">
-                <span>Draft preview</span>
-                <a href={previewUrl} target="_blank" rel="noreferrer">Open in new tab</a>
-              </div>
-              <PreviewFrame src={`${previewUrl}&embed=1`} reloadKey={q.notice ?? ''} synced={q.sync === '1'} />
+              <PreviewFrame
+                src={`${previewUrl}&embed=1`}
+                reloadKey={`${q.notice ?? ''}-${q.t ?? ''}`}
+                synced={q.sync === '1'}
+                externalUrl={previewUrl}
+                selectedSectionId={selected?.id}
+              />
             </section>
           </>
         )}

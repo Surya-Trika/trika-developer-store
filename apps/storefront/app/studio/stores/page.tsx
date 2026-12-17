@@ -10,7 +10,7 @@ import { DeleteStoreButton } from './delete-store-button';
 import { RenameStoreForm } from './rename-store-form';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Your Stores | Trika Developer Store' };
+export const metadata: Metadata = { title: 'Your Stores | NexGen' };
 
 export default async function StudioStoresPage() {
   const user = await getSessionUser();
@@ -23,10 +23,9 @@ export default async function StudioStoresPage() {
     <div className="st">
       <header className="st-top">
         <BackButton href="/" />
-        <Link className="st-logo" href="/">Trika Developer Store</Link>
+        <Link className="st-logo" href="/">NexGen</Link>
         <span className="st-top__tag">Stores</span>
         <div className="st-top__right">
-          <Link className="st-top__link" href="/studio">+ New store wizard</Link>
           <span className="st-user" title={user.email}>{user.name}</span>
           <form action={signOutAction}>
             <button type="submit" className="st-signout">Sign out</button>

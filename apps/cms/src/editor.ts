@@ -8,7 +8,7 @@ import { getDraft, saveDraft, type SiteDraft } from './site-store';
  * pairs; they are turned back into FormData so the field helpers read them
  * exactly as they did inside the Next.js server actions.
  */
-export type EditOp = 'move' | 'remove' | 'add' | 'update' | 'theme' | 'add-cms-sections';
+export type EditOp = 'move' | 'remove' | 'add' | 'update' | 'theme' | 'add-cms-sections' | 'add-page' | 'remove-page';
 
 export interface EditResult {
   /** The section to keep selected in the builder ('' clears the selection). */
@@ -32,6 +32,37 @@ function toFormData(fields: [string, string][]): FormData {
 }
 
 /** Loads the draft, applies the change, validates and saves it. Validation errors become 400s. */
+interface NavLink {
+  label: string;
+  href: string;
+}
+
+function syncChromeMenu(draft: SiteDraft, item: NavLink, action: 'add' | 'remove') {
+  const header = draft.chrome.header.find((s) => s.component === 'site-header');
+  if (header) {
+    const extra = Array.isArray(header.props['extraLinks']) ? (header.props['extraLinks'] as NavLink[]) : [];
+    const filtered = extra.filter((l) => l.href !== item.href);
+    header.props['extraLinks'] = action === 'add' ? [...filtered, item] : filtered;
+    if (action === 'remove' && Array.isArray(header.props['links'])) {
+      header.props['links'] = (header.props['links'] as NavLink[]).filter((l) => l.href !== item.href);
+    }
+  }
+  const footer = draft.chrome.footer.find((s) => s.component === 'site-footer');
+  if (footer && Array.isArray(footer.props['columns'])) {
+    const columns = footer.props['columns'] as { heading: string; links: NavLink[] }[];
+    if (action === 'add') {
+      const targetCol = columns[columns.length - 1];
+      if (targetCol && !targetCol.links.some((l) => l.href === item.href)) {
+        targetCol.links = [...targetCol.links, item];
+      }
+    } else {
+      for (const col of columns) {
+        col.links = col.links.filter((l) => l.href !== item.href);
+      }
+    }
+  }
+}
+
 export async function applyEdit(store: StoreConfig, op: EditOp, pageKey: string, fields: [string, string][]): Promise<EditResult> {
   const form = toFormData(fields);
   const { draft } = await getDraft(store);
@@ -116,6 +147,45 @@ export async function applyEdit(store: StoreConfig, op: EditOp, pageKey: string,
         if (!cmsFor(store)) throw badRequest('Kibo CMS is not configured for this store');
         next = withCmsSections(draft, store);
         notice = 'Kibo CMS sections added to the draft: preview, then Publish';
+        break;
+      }
+      case 'add-page': {
+        const form = toFormData(fields);
+        const title = String(form.get('title') ?? '').trim();
+        const rawSlug = String(form.get('slug') ?? title)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '')
+          .slice(0, 40);
+        if (!title || !rawSlug) throw badRequest('Page title is required');
+        const path = `/${rawSlug}`;
+        if (next.pages.some((p) => p.path === path || p.id === rawSlug)) {
+          throw badRequest(`A page at "${path}" already exists`);
+        }
+        const parsedSections = JSON.parse(String(form.get('sectionsJson') ?? '[]')) as Section[];
+        const baseId = `ai-${rawSlug}`;
+        const pageSections = parsedSections.map((s, idx) => ({
+          ...s,
+          id: s.id || `${baseId}-${idx + 1}`,
+          slot: s.slot || 'main',
+        }));
+        next.pages = [
+          ...next.pages,
+          { id: rawSlug, type: 'content', title, path, layout: 'full-width', sections: pageSections },
+        ];
+        syncChromeMenu(next, { label: title, href: path }, 'add');
+        section = rawSlug;
+        notice = `Created "${title}" (${path})`;
+        break;
+      }
+      case 'remove-page': {
+        const pageId = String(toFormData(fields).get('page') ?? '');
+        const target = next.pages.find((p) => p.id === pageId);
+        if (!target) throw badRequest(`Page "${pageId}" not found`);
+        if (target.type !== 'content') throw badRequest('Core storefront pages cannot be deleted');
+        next.pages = next.pages.filter((p) => p.id !== pageId);
+        if (target.path) syncChromeMenu(next, { label: target.title, href: target.path }, 'remove');
+        notice = `Deleted "${target.title}"`;
         break;
       }
     }

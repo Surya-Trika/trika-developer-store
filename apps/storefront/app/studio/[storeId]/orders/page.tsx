@@ -22,7 +22,7 @@ export default async function OrdersPage({ params }: { params: Promise<{ storeId
     <div className="st">
       <header className="st-top">
         <BackButton href="/studio/stores" />
-        <Link className="st-logo" href="/studio">Trika Developer Store</Link>
+        <Link className="st-logo" href="/studio">NexGen</Link>
         <span className="st-top__tag">Orders</span>
         <strong className="st-builder__store">{store.name}</strong>
       </header>

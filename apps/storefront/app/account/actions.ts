@@ -123,3 +123,71 @@ export async function shopperSignOutAction(formData?: FormData) {
   (await cookies()).delete(LEGACY_SHOPPER_COOKIE);
   redirect(next);
 }
+
+export interface OtpAuthState {
+  step: 'request' | 'verify';
+  email: string;
+  token: string;
+  error: string | null;
+}
+
+const EmailOnlySchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+});
+
+const VerifyCodeSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(120),
+  code: z.string().trim().min(4, 'Enter the access code from your email').max(32),
+  token: z.string().min(1),
+});
+
+/** Sends a one-time access code (VTEX ID Access Key) to the shopper's email. */
+export async function shopperRequestCodeAction(_prev: OtpAuthState, formData: FormData): Promise<OtpAuthState> {
+  const { adapter } = await storeAndAdapter();
+  const parsed = EmailOnlySchema.safeParse({ email: formData.get('email') });
+  if (!parsed.success) {
+    return { step: 'request', email: String(formData.get('email') ?? ''), token: '', error: parsed.error.issues[0]?.message ?? 'Enter a valid email address' };
+  }
+  if (!adapter.requestSignInCode) {
+    return { step: 'request', email: parsed.data.email, token: '', error: 'Email access code sign-in is not available for this store' };
+  }
+  try {
+    const { token } = await adapter.requestSignInCode(parsed.data.email);
+    return { step: 'verify', email: parsed.data.email, token, error: null };
+  } catch (error) {
+    return {
+      step: 'request',
+      email: parsed.data.email,
+      token: '',
+      error: (error as Error).message.slice(0, 160) || 'Could not send access code. Please try again.',
+    };
+  }
+}
+
+/** Verifies the one-time access code and signs the shopper in. */
+export async function shopperVerifyCodeAction(_prev: OtpAuthState, formData: FormData): Promise<OtpAuthState> {
+  const next = safeNext(formData.get('next'));
+  const { store, adapter } = await storeAndAdapter();
+  const parsed = VerifyCodeSchema.safeParse({
+    email: formData.get('email'),
+    code: formData.get('code'),
+    token: formData.get('token'),
+  });
+  const email = String(formData.get('email') ?? '');
+  const token = String(formData.get('token') ?? '');
+  if (!parsed.success) {
+    return { step: 'verify', email, token, error: parsed.error.issues[0]?.message ?? 'Check the access code' };
+  }
+  if (!adapter.verifySignInCode) {
+    return { step: 'verify', email: parsed.data.email, token, error: 'Email access code sign-in is not available for this store' };
+  }
+  let auth: ShopperAuth;
+  try {
+    auth = await adapter.verifySignInCode(parsed.data.email, parsed.data.code, parsed.data.token);
+  } catch (error) {
+    const message = error instanceof InvalidCredentialsError ? 'Invalid or expired access code' : 'Could not verify the access code right now.';
+    return { step: 'verify', email: parsed.data.email, token, error: message };
+  }
+  await begin(store.id, { kind: 'account', name: displayName(auth), email: auth.email, auth }, 'signin', next);
+  redirect(next);
+}

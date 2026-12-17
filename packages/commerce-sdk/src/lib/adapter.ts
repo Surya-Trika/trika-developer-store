@@ -63,6 +63,10 @@ export interface CommerceAdapter {
    * email or password and AccountExistsError when registering a taken email.
    */
   signIn?(email: string, password: string): Promise<ShopperAuth>;
+  /** Requests a one-time access code (OTP) to be sent to the shopper's email. */
+  requestSignInCode?(email: string): Promise<{ token: string }>;
+  /** Verifies the one-time access code and signs the shopper in. */
+  verifySignInCode?(email: string, code: string, token: string): Promise<ShopperAuth>;
   register?(input: ShopperRegistration): Promise<ShopperAuth>;
   /** Ends the session on the platform (revokes its tokens). */
   signOut?(auth: ShopperAuth): Promise<void>;

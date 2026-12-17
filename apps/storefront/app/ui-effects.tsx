@@ -39,12 +39,79 @@ export function UiEffects() {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (window.self !== window.top) {
+    const inIframe = window.self !== window.top;
+    if (inIframe) {
       window.parent.postMessage(
         { type: 'trika:preview-route', pathname: window.location.pathname, search: window.location.search },
         window.location.origin,
       );
     }
+
+    let inspectEnabled = false;
+    let hoveredSection: HTMLElement | null = null;
+    const setInspectState = (on: boolean) => {
+      inspectEnabled = on;
+      document.documentElement.classList.toggle('is-inspect-mode', on);
+      if (!on) {
+        if (hoveredSection) {
+          hoveredSection.classList.remove('is-inspect-hover');
+          hoveredSection = null;
+        }
+        document.querySelectorAll('.is-inspect-selected').forEach((el) => el.classList.remove('is-inspect-selected'));
+      }
+    };
+
+    const onParentMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      if (e.data?.type === 'trika:inspect-mode') {
+        setInspectState(Boolean(e.data.enabled));
+      }
+      if (e.data?.type === 'trika:highlight-section') {
+        document.querySelectorAll('.is-inspect-selected').forEach((el) => el.classList.remove('is-inspect-selected'));
+        const id = typeof e.data.sectionId === 'string' ? e.data.sectionId : '';
+        if (id) {
+          const el = document.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(id)}"]`);
+          el?.classList.add('is-inspect-selected');
+          el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    };
+    const onInspectKey = (e: KeyboardEvent) => {
+      if (inspectEnabled && e.key === 'Escape' && inIframe) {
+        setInspectState(false);
+        window.parent.postMessage({ type: 'trika:inspect-mode', enabled: false }, window.location.origin);
+      }
+    };
+
+    const onInspectMove = (e: PointerEvent) => {
+      if (!inspectEnabled) return;
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-section-id][data-content-editable="1"]');
+      if (hoveredSection && hoveredSection !== target) {
+        hoveredSection.classList.remove('is-inspect-hover');
+      }
+      hoveredSection = target ?? null;
+      if (hoveredSection) hoveredSection.classList.add('is-inspect-hover');
+    };
+
+    const onInspectClick = (e: MouseEvent) => {
+      if (!inspectEnabled) return;
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-section-id][data-content-editable="1"]');
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sectionId = target.getAttribute('data-section-id');
+      if (sectionId && inIframe) {
+        window.parent.postMessage(
+          { type: 'trika:select-section', sectionId, pathname: window.location.pathname },
+          window.location.origin,
+        );
+      }
+    };
+
+    window.addEventListener('message', onParentMessage);
+    document.addEventListener('keydown', onInspectKey);
+    document.addEventListener('pointermove', onInspectMove, { passive: true });
+    document.addEventListener('click', onInspectClick, true);
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -136,6 +203,10 @@ export function UiEffects() {
       mo.observe(document.body, { childList: true, subtree: true });
 
       return () => {
+        window.removeEventListener('message', onParentMessage);
+      document.removeEventListener('keydown', onInspectKey);
+        document.removeEventListener('pointermove', onInspectMove);
+        document.removeEventListener('click', onInspectClick, true);
         document.removeEventListener('pointermove', handlePointerMove);
         document.removeEventListener('pointerout', handlePointerOut);
         document.removeEventListener('click', handleSliderClick);
@@ -146,6 +217,10 @@ export function UiEffects() {
     }
 
     return () => {
+      window.removeEventListener('message', onParentMessage);
+      document.removeEventListener('keydown', onInspectKey);
+      document.removeEventListener('pointermove', onInspectMove);
+      document.removeEventListener('click', onInspectClick, true);
       document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerout', handlePointerOut);
       document.removeEventListener('click', handleSliderClick);

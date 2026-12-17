@@ -145,11 +145,20 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       body: JSON.stringify({ query, variables }),
       cache: 'no-store',
     });
-    const body = (await res.json()) as { data?: T; errors?: { message: string }[] };
-    if (!res.ok || body.errors?.length) {
-      throw new Error(`Kibo GraphQL error: ${body.errors?.map((e) => e.message).join('; ') ?? res.status}`);
+    const raw = await res.text();
+    let body: { data?: T; errors?: { message: string }[] } = {};
+    if (raw.trim()) {
+      try {
+        body = JSON.parse(raw) as { data?: T; errors?: { message: string }[] };
+      } catch {
+        throw new Error(`Kibo GraphQL error: HTTP ${res.status} (${raw.trim().slice(0, 140)})`);
+      }
     }
-    return body.data as T;
+    if (!res.ok || body.errors?.length || !body.data) {
+      const detail = body.errors?.map((e) => e.message).join('; ') || `HTTP ${res.status} (empty response)`;
+      throw new Error(`Kibo GraphQL error: ${detail}`);
+    }
+    return body.data;
   }
 
   async function rest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -158,8 +167,10 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getToken()}`, ...init?.headers },
       cache: 'no-store',
     });
-    if (!res.ok) throw new Error(`Kibo ${res.status} on ${path}`);
-    return (res.status === 204 ? null : await res.json()) as T;
+    const raw = await res.text();
+    if (!res.ok) throw new Error(`Kibo ${res.status} on ${path}${raw.trim() ? `: ${raw.trim().slice(0, 140)}` : ''}`);
+    if (res.status === 204 || !raw.trim()) return null as T;
+    return JSON.parse(raw) as T;
   }
 
   /* ---- Shopper accounts: Kibo customer auth tickets ---- */
@@ -448,7 +459,19 @@ export function createKiboAdapter(settings: AdapterSettings): CommerceAdapter {
 
     async ping() {
       // Checks both the OAuth credentials and the API host.
-      await gql<{ categoriesTree: { items: unknown[] } }>('query { categoriesTree { items { categoryId } } }');
+      try {
+        await gql<{ categoriesTree: { items: unknown[] } }>('query { categoriesTree { items { categoryId } } }');
+      } catch (gqlErr) {
+        try {
+          await rest('/api/commerce/catalog/storefront/products?pageSize=1');
+        } catch {
+          const msg = (gqlErr as Error).message;
+          const hint = /target of an invocation|empty response/i.test(msg)
+            ? ' — Ensure KIBO_API_HOST includes your site ID (e.g. t12345-s67890.sandbox.mozu.com) and your app has Storefront Read permissions.'
+            : '';
+          throw new Error(`${msg}${hint}`, { cause: gqlErr });
+        }
+      }
     },
 
     async removeCartLine(cartId, lineId) {

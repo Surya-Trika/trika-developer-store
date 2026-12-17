@@ -7,7 +7,7 @@ import { BackButton } from '../studio/back-button';
 import { demoGoogleSignInAction } from './actions';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Sign in | Trika Developer Store' };
+export const metadata: Metadata = { title: 'Sign in | NexGen' };
 
 function GoogleLogo() {
   return (
@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <div className="lp-auth">
       <header className="st-top">
         <BackButton href="/" label="Home" />
-        <Link className="st-logo" href="/">Trika Technologies · Developer Store</Link>
+        <Link className="st-logo" href="/">Trika Technologies · NexGen</Link>
       </header>
 
       <main className="lp-auth__main">

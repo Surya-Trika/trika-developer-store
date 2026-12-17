@@ -1,4 +1,5 @@
 import {
+  InvalidCredentialsError,
   money,
   requireSettings,
   type AdapterInfo,
@@ -9,10 +10,14 @@ import {
   type Facet,
   type Product,
   type ProductQuery,
+  type ShopperAuth,
   type SortOption,
 } from '@trika/commerce-sdk';
 
 export const DEFAULT_VTEX_ACCOUNT = 'trika';
+const DEFAULT_VTEX_APP_KEY = 'vtexappkey-trika-GWFUUV';
+const DEFAULT_VTEX_APP_TOKEN =
+  'YGLRDSCAFFIHEWIZSLZUCCTOFKMTVUGXMOJEXRICXPWBBUVMUEVBVODNHWEZFCXJRXPBLTVDNRCLGJFZMGHURDYWWYOSEGARVJFYLUUUEJPNSYKLFAXKRBITBRTEMMND';
 
 export const vtexAdapterInfo: AdapterInfo = {
   id: 'vtex',
@@ -22,6 +27,9 @@ export const vtexAdapterInfo: AdapterInfo = {
     { key: 'VTEX_ENVIRONMENT', label: 'Environment', required: false },
     { key: 'VTEX_CURRENCY', label: 'Currency code', required: false },
     { key: 'VTEX_SALES_CHANNEL', label: 'Sales channel', required: false },
+    { key: 'VTEX_APP_KEY', label: 'App Key', secret: true, required: false },
+    { key: 'VTEX_APP_TOKEN', label: 'App Token', secret: true, required: false },
+    { key: 'VTEX_AUTH_COOKIE', label: 'VTEX Login Token', secret: true, required: false },
   ],
 };
 
@@ -75,19 +83,78 @@ const SORTS: Record<SortOption, string> = {
   newest: 'release:desc',
 };
 
+async function startVtexAuth(
+  base: string,
+  account: string,
+  email?: string,
+  appHeaders: Record<string, string> = {},
+): Promise<{ authToken: string; cookieHeader: string }> {
+  const userQuery = email ? `&user=${encodeURIComponent(email)}` : '';
+  const startRes = await fetch(`${base}/api/vtexid/pub/authentication/start?scope=${encodeURIComponent(account)}${userQuery}`, {
+    headers: { Accept: 'application/json', ...appHeaders },
+    cache: 'no-store',
+  });
+  if (!startRes.ok) {
+    const body = await startRes.text().catch(() => '');
+    throw new Error(`VTEX auth start failed (${startRes.status})${body ? `: ${body.slice(0, 120)}` : ''}`);
+  }
+  const startData = (await startRes.json()) as { authenticationToken?: string };
+  const authToken = startData.authenticationToken;
+  if (!authToken) throw new Error('VTEX did not return an authenticationToken');
+  const startCookies = startRes.headers.getSetCookie?.() ?? [];
+  const cookieHeader = startCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+  return { authToken, cookieHeader };
+}
+
+async function postVtexAuthForm<T>(
+  url: string,
+  fields: Record<string, string>,
+  cookieHeader: string,
+  appHeaders: Record<string, string> = {},
+): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...appHeaders,
+      ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+    },
+    body: new URLSearchParams(fields).toString(),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`VTEX auth request failed (${res.status})${body ? `: ${body.slice(0, 120)}` : ''}`);
+  }
+  return (await res.json()) as T;
+}
+
 export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
   requireSettings(vtexAdapterInfo, settings);
   const account = settings['VTEX_ACCOUNT']?.trim() || DEFAULT_VTEX_ACCOUNT;
   const environment = settings['VTEX_ENVIRONMENT'] || 'vtexcommercestable';
   const currency = settings['VTEX_CURRENCY'] || 'USD';
   const salesChannel = settings['VTEX_SALES_CHANNEL'] || '1';
+  const appKey = settings['VTEX_APP_KEY']?.trim() || (account === DEFAULT_VTEX_ACCOUNT ? DEFAULT_VTEX_APP_KEY : undefined);
+  const appToken = settings['VTEX_APP_TOKEN']?.trim() || (account === DEFAULT_VTEX_ACCOUNT ? DEFAULT_VTEX_APP_TOKEN : undefined);
+  const authCookie = settings['VTEX_AUTH_COOKIE']?.trim();
   const base = `https://${account}.${environment}.com.br`;
   const search = `${base}/api/io/_v/api/intelligent-search`;
 
+  const appHeaders: Record<string, string> = {};
+  if (appKey) appHeaders['X-VTEX-API-AppKey'] = appKey;
+  if (appToken) appHeaders['X-VTEX-API-AppToken'] = appToken;
+
   async function call<T>(url: string, init?: RequestInit): Promise<T> {
+    const authHeaders: Record<string, string> = { ...appHeaders };
+    if (authCookie) {
+      authHeaders['VtexIdclientAutCookie'] = authCookie;
+      authHeaders['Cookie'] = `VtexIdclientAutCookie_${account}=${authCookie}`;
+    }
     const res = await fetch(url, {
       ...init,
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...init?.headers },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders, ...init?.headers },
       cache: 'no-store',
     });
     if (!res.ok) throw new Error(`VTEX ${res.status} on ${url}`);
@@ -431,6 +498,90 @@ export function createVtexAdapter(settings: AdapterSettings): CommerceAdapter {
     /** VTEX runs its own checkout; the shopper continues there with this orderForm. */
     async ping() {
       await call(`${base}/api/catalog_system/pub/category/tree/1`);
+    },
+
+    async signIn(email, password): Promise<ShopperAuth> {
+      const { authToken, cookieHeader } = await startVtexAuth(base, account, email, appHeaders);
+      const valData = await postVtexAuthForm<{
+        authStatus?: string;
+        userId?: string;
+        authCookie?: { Name?: string; Value?: string };
+      }>(
+        `${base}/api/vtexid/pub/authentication/classic/validate`,
+        { login: email, password, authenticationToken: authToken },
+        cookieHeader,
+        appHeaders,
+      );
+      if (valData.authStatus !== 'Success') {
+        throw new InvalidCredentialsError();
+      }
+      return {
+        customerId: valData.userId || email,
+        email,
+        accessToken: valData.authCookie?.Value,
+        accessTokenExpiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      };
+    },
+
+    async requestSignInCode(email): Promise<{ token: string }> {
+      const { authToken, cookieHeader } = await startVtexAuth(base, account, email, appHeaders);
+      const sendUrl = `${base}/api/vtexid/pub/authentication/accesskey/send?email=${encodeURIComponent(email)}&authenticationToken=${encodeURIComponent(authToken)}`;
+      const res = await fetch(sendUrl, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          ...appHeaders,
+          ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        },
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        if (/bloqueado temporariamente|temporarily blocked/i.test(body)) {
+          throw new Error('This VTEX email is temporarily locked due to too many login attempts. Please wait a few minutes or try another email.');
+        }
+        throw new Error(`VTEX auth request failed (${res.status})${body ? `: ${body.slice(0, 120)}` : ''}`);
+      }
+      return { token: JSON.stringify({ authToken, cookieHeader }) };
+    },
+
+    async verifySignInCode(email, code, token): Promise<ShopperAuth> {
+      let parsed: { authToken?: string; cookieHeader?: string };
+      try {
+        parsed = JSON.parse(token) as { authToken?: string; cookieHeader?: string };
+      } catch {
+        throw new InvalidCredentialsError();
+      }
+      const authToken = parsed.authToken ?? '';
+      const cookieHeader = parsed.cookieHeader ?? '';
+      if (!authToken) throw new InvalidCredentialsError();
+      const valData = await postVtexAuthForm<{
+        authStatus?: string;
+        userId?: string;
+        authCookie?: { Name?: string; Value?: string };
+      }>(
+        `${base}/api/vtexid/pub/authentication/accesskey/validate`,
+        { login: email, accesskey: code, authenticationToken: authToken },
+        cookieHeader,
+        appHeaders,
+      );
+      if (valData.authStatus !== 'Success') {
+        throw new InvalidCredentialsError();
+      }
+      return {
+        customerId: valData.userId || email,
+        email,
+        accessToken: valData.authCookie?.Value,
+        accessTokenExpiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      };
+    },
+
+    async signOut(auth) {
+      if (!auth.accessToken) return;
+      await fetch(`${base}/api/vtexid/pub/logout?scope=${encodeURIComponent(account)}`, {
+        headers: { Cookie: `VtexIdclientAutCookie_${account}=${auth.accessToken}` },
+        cache: 'no-store',
+      }).catch(() => undefined);
     },
 
     hostedCheckoutUrl: (cartId) => `${base}/checkout/?orderFormId=${encodeURIComponent(cartId)}#/cart`,
