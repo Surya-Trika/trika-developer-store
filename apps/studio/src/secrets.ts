@@ -1,7 +1,7 @@
-import 'server-only';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DATA_DIR } from '@trika/backend-core';
 
 /**
  * Per-store connection settings (VTEX account, Kibo client secret, ...) entered
@@ -9,7 +9,7 @@ import path from 'node:path';
  * git ignores. The key comes from STORE_SECRETS_KEY (64 hex characters); in
  * development a key is generated once into data/.secrets-key.
  */
-const DATA = path.join(process.cwd(), 'data');
+const DATA = DATA_DIR;
 const SECRETS_DIR = path.join(DATA, 'secrets');
 const DEV_KEY_FILE = path.join(DATA, '.secrets-key');
 
@@ -21,7 +21,7 @@ async function key(): Promise<Buffer> {
     return buf;
   }
   if (process.env['NODE_ENV'] === 'production' && process.env['ALLOW_DEV_SECRETS_KEY'] !== 'true') {
-    throw new Error('Set STORE_SECRETS_KEY to save store connection settings in production');
+    throw new Error('Set STORE_SECRETS_KEY (64 hex characters) in production: it encrypts store connection settings and shopper sessions');
   }
   try {
     return Buffer.from((await readFile(DEV_KEY_FILE, 'utf8')).trim(), 'hex');
@@ -31,6 +31,11 @@ async function key(): Promise<Buffer> {
     await writeFile(DEV_KEY_FILE, fresh.toString('hex'), { mode: 0o600 });
     return fresh;
   }
+}
+
+/** A separate 32-byte key for another purpose (e.g. session cookies), derived from the secrets key. */
+export async function derivedKey(purpose: string): Promise<Buffer> {
+  return Buffer.from(hkdfSync('sha256', await key(), Buffer.alloc(0), `trika:${purpose}`, 32));
 }
 
 const fileFor = (storeId: string) => path.join(SECRETS_DIR, `${storeId.replace(/[^a-z0-9-]/g, '')}.json`);

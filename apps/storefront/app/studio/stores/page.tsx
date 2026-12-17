@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '../../../lib/auth';
 import { isBuiltInDemoStore, listStores } from '../../../lib/stores';
+import { filterManageable } from '../../../lib/studio-access';
 import { signOutAction } from '../../login/actions';
 import { BackButton } from '../back-button';
 import { DeleteStoreButton } from './delete-store-button';
@@ -15,7 +16,8 @@ export default async function StudioStoresPage() {
   const user = await getSessionUser();
   if (!user) redirect('/login');
 
-  const stores = (await listStores()).filter((s) => !isBuiltInDemoStore(s.id));
+  // Only the stores this user may manage (their own; every store for admins).
+  const stores = await filterManageable(user, (await listStores()).filter((s) => !isBuiltInDemoStore(s.id)));
 
   return (
     <div className="st">
@@ -63,6 +65,7 @@ export default async function StudioStoresPage() {
                     <Link href={`/?store=${s.id}`} prefetch={false}>Open</Link>
                     <Link href={`/studio/${s.id}/edit`}>Edit pages</Link>
                     {s.stack.adapter === 'vtex' && <Link href={`/studio/${s.id}/edit?page=vtex`}>VTEX account</Link>}
+                    {s.stack.adapter === 'kibo' && <Link href={`/studio/${s.id}/edit?page=kibo`}>Kibo account</Link>}
                     <a href={`/api/stores/${s.id}/download`} download>Download code</a>
                     {s.checkout.oms === 'built-in' && <Link href={`/studio/${s.id}/orders`}>Orders</Link>}
                     <DeleteStoreButton storeId={s.id} storeName={s.name} />

@@ -1,0 +1,49 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "forceConsistentCasingInFileNames": true,
+    "types": [
+      "node"
+    ],
+    "jsx": "react-jsx",
+    "lib": [
+      "es2022",
+      "dom"
+    ],
+    "resolveJsonModule": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.json"
+  ],
+  "references": [
+    {
+      "path": "../commerce-sdk/tsconfig.lib.json"
+    },
+    {
+      "path": "../page-schema/tsconfig.lib.json"
+    },
+    {
+      "path": "../components/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-mock/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-kibo/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-vtex/tsconfig.lib.json"
+    }
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
+}

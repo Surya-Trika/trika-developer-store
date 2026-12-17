@@ -22,6 +22,14 @@ export const DataBindingSchema = z.discriminatedUnion('source', [
   z.object({ source: z.literal('cart') }),
   /** The store's category list (menus, tiles). */
   z.object({ source: z.literal('categories') }),
+  /** The store's CMS (e.g. Kibo CMS): promo bar, footer, and banners for the category in the URL. */
+  z.object({ source: z.literal('cms-promo-bar') }),
+  z.object({ source: z.literal('cms-footer') }),
+  z.object({ source: z.literal('cms-category-banners') }),
+  /** Category menu with the CMS's mega-menu promos. */
+  z.object({ source: z.literal('cms-mega-menu') }),
+  /** CMS map settings plus the platform's stores or dealers. */
+  z.object({ source: z.literal('store-locator') }),
 ]);
 export type DataBinding = z.infer<typeof DataBindingSchema>;
 

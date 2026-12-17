@@ -1,0 +1,46 @@
+{
+  "name": "@trika/cms",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "nx": {
+    "sourceRoot": "apps/cms/src",
+    "tags": [
+      "type:service"
+    ],
+    "targets": {
+      "typecheck": {
+        "command": "tsc --noEmit -p tsconfig.json",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^typecheck"
+        ],
+        "cache": true,
+        "inputs": [
+          "default",
+          "^default"
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts",
+    "start": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts"
+  },
+  "dependencies": {
+    "@trika/backend-core": "workspace:*",
+    "@trika/commerce-sdk": "workspace:*",
+    "@trika/components": "workspace:*",
+    "@trika/page-schema": "workspace:*",
+    "@trika/templates": "workspace:*",
+    "fastify": "^5.12.10",
+    "react": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16"
+  }
+}

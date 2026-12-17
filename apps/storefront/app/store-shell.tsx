@@ -1,13 +1,16 @@
 import type { CSSProperties, ReactNode } from 'react';
+import Link from 'next/link';
 import type { CommerceAdapter } from '@trika/commerce-sdk';
 import { SectionList, type RenderContext } from '@trika/components';
 import { fontStackFor, type SiteVersion, type StoreConfig, type Theme } from '@trika/page-schema';
 import { getSessionUser, getShopperUser } from '../lib/auth';
+import { cmsContext } from '../lib/cms';
 import { resolveSections, type RouteMatch } from '../lib/resolve';
-import { adapters } from '../lib/stores';
+import { adapterInfos } from '../lib/stores';
 import { connectStoreAction } from './studio/[storeId]/actions';
 import { SearchDropdown } from './search-dropdown';
 import { ShopperAuthModal } from './shopper-auth-modal';
+import { canManageStore } from '../lib/studio-access';
 
 export function themeStyle(theme: Theme): CSSProperties {
   return {
@@ -34,14 +37,18 @@ interface ShellProps {
 /** The store's theme, header and footer around any page, including checkout and order pages. */
 export async function StoreShell({ store, site, adapter, match, context, cartId, preview, children }: ShellProps) {
   const isEmbed = context.searchParams?.['embed'] === '1';
-  const [header, footer, sessionUser, shopperUser] = await Promise.all([
-    resolveSections(site.chrome.header, adapter, match, context.searchParams, cartId),
-    resolveSections(site.chrome.footer, adapter, match, context.searchParams, cartId),
+  // Section data (catalog and CMS content) is resolved by the catalog service.
+  const source = { storeId: store.id };
+  const [header, footer, sessionUser, shopperUser, cmsCtx] = await Promise.all([
+    resolveSections(site.chrome.header, source, match, context.searchParams, cartId),
+    resolveSections(site.chrome.footer, source, match, context.searchParams, cartId),
     !isEmbed ? getSessionUser() : Promise.resolve(null),
-    getShopperUser(),
+    getShopperUser(store.id),
+    context.labels || context.cmsScriptHosts ? Promise.resolve({}) : cmsContext(store),
   ]);
-  const shellContext: RenderContext = { ...context, shopperName: context.shopperName ?? shopperUser?.name };
-  const showEditorBar = !isEmbed && (preview || Boolean(sessionUser));
+  const shellContext: RenderContext = { ...cmsCtx, ...context, shopperName: context.shopperName ?? shopperUser?.name };
+  // The editor bar links into the Studio, so only someone who may manage this store sees it.
+  const showEditorBar = !isEmbed && (preview || (await canManageStore(sessionUser, store.id)));
   return (
     <div className="ts-site" style={themeStyle(site.theme)} data-store={store.id} data-site-version={site.version}>
       {showEditorBar && (
@@ -53,13 +60,17 @@ export async function StoreShell({ store, site, adapter, match, context, cartId,
       <SectionList items={header} context={shellContext} />
       <main className="ts-main">{children}</main>
       <SectionList items={footer} context={shellContext} />
-      <ShopperAuthModal storeName={store.name} shopper={shopperUser} />
+      <ShopperAuthModal
+        storeName={store.name}
+        shopper={shopperUser ? { name: shopperUser.name, email: shopperUser.email } : null}
+        options={{ accounts: Boolean(adapter.signIn), canRegister: Boolean(adapter.register) }}
+      />
       <SearchDropdown />
     </div>
   );
 }
 
-export function NotConnected({
+export async function NotConnected({
   store,
   message,
   returnTo,
@@ -68,14 +79,18 @@ export function NotConnected({
   message: string;
   returnTo?: string;
 }) {
-  const info = adapters.list().find((a) => a.id === store.stack.adapter);
+  const info = (await adapterInfos().catch(() => [])).find((a) => a.id === store.stack.adapter);
   const settings = info?.settings ?? [];
+  // Only someone who may manage the store can connect its platform account; visitors just see the message.
+  const canConnect = await canManageStore(await getSessionUser(), store.id);
 
   return (
     <main className="ts-setup-error">
       <h1>Connect {store.name} ({info?.label ?? store.stack.adapter})</h1>
       <p>{message}</p>
-      {settings.length > 0 ? (
+      {!canConnect ? (
+        <p>This store is not available right now. If it is yours, <Link href="/login">sign in to the Studio</Link> to connect it.</p>
+      ) : settings.length > 0 ? (
         <form action={connectStoreAction} className="st-step" style={{ marginTop: 18 }}>
           <input type="hidden" name="storeId" value={store.id} />
           <input type="hidden" name="adapterId" value={store.stack.adapter} />

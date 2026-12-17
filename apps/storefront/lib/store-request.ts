@@ -23,8 +23,7 @@ export async function loadStoreRequest(): Promise<StoreRequest> {
     if (isEmbed) notFound();
     redirect('/studio');
   }
-  const site = await getSiteForRequest(store, false);
-  const cartId = await currentCartId(store.id);
+  const [site, cartId] = await Promise.all([getSiteForRequest(store, false), currentCartId(store.id)]);
   try {
     return { store, site, adapter: await adapterFor(store), adapterError: null, cartId };
   } catch (error) {

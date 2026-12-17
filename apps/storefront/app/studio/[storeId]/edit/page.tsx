@@ -3,13 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { componentRegistry } from '@trika/components';
 import type { Section, SiteVersion } from '@trika/page-schema';
-import { DEFAULT_VTEX_ACCOUNT } from '@trika/adapter-vtex';
 import { ADDABLE, fieldLabel, fieldsFor } from '../../../../lib/builder/fields';
-import { loadStoreSecrets } from '../../../../lib/secrets';
-import { getDraft, getPublishedSite, listVersionInfo } from '../../../../lib/site-store';
-import { adapterFor, getStore } from '../../../../lib/stores';
+import { getBuilderData } from '../../../../lib/site-store';
+import { adapterFor, getStore, storeAccount } from '../../../../lib/stores';
+import { requireStoreAccess } from '../../../../lib/studio-access';
 import { BackButton } from '../../back-button';
-import { connectStoreAction, resetVtexAccountAction } from '../actions';
+import { connectStoreAction, resetPlatformAccountAction } from '../actions';
+import { KiboAccountPanel } from './kibo-account-panel';
 import {
   addSectionAction,
   discardAction,
@@ -37,8 +37,8 @@ const label = fieldLabel;
 
 /** A URL in the store that shows the given page, used for the draft preview. */
 async function previewPath(storeId: string, page: SiteVersion['pages'][number] | undefined): Promise<string> {
-  const store = await getStore(storeId);
-  if (!store || !page) return '/';
+  if (!page) return '/';
+  const store = { id: storeId };
   try {
     const adapter = await adapterFor(store);
     if (page.type === 'plp') {
@@ -60,11 +60,16 @@ async function previewPath(storeId: string, page: SiteVersion['pages'][number] |
 
 export default async function BuilderPage({ params, searchParams }: Props) {
   const { storeId } = await params;
+  await requireStoreAccess(storeId);
   const q = await searchParams;
   const store = await getStore(storeId);
   if (!store) notFound();
 
-  const [{ draft, exists }, live, versions] = await Promise.all([getDraft(store), getPublishedSite(store), listVersionInfo(storeId)]);
+  const [{ draft, exists, liveVersion, versions }, hasCms] = await Promise.all([
+    getBuilderData(storeId),
+    adapterFor(store).then((a) => a.hasCms, () => false),
+  ]);
+  const live = { version: liveVersion };
   const pageKey = q.page ?? 'home';
   const page = draft.pages.find((p) => p.id === pageKey);
   const sections: Section[] = pageKey === 'header' ? draft.chrome.header : pageKey === 'footer' ? draft.chrome.footer : page?.sections ?? [];
@@ -80,7 +85,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
   const safePreviewPath = q.previewPath && q.previewPath.startsWith('/') && !q.previewPath.startsWith('//') ? q.previewPath : undefined;
   const path =
     safePreviewPath ??
-    (pageKey === 'header' || pageKey === 'footer' || pageKey === 'theme' || pageKey === 'vtex' || pageKey === 'architecture'
+    (pageKey === 'header' || pageKey === 'footer' || pageKey === 'theme' || pageKey === 'vtex' || pageKey === 'kibo' || pageKey === 'architecture'
       ? '/'
       : await previewPath(storeId, page));
   const previewUrl = `${path}${sep(path)}store=${storeId}&preview=draft`;
@@ -131,6 +136,9 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           <Link href={editUrl({ page: 'vtex' })} className={pageKey === 'vtex' ? 'is-active' : ''}>
             VTEX account <small>{store.stack.adapter === 'vtex' ? 'connected' : store.stack.adapter}</small>
           </Link>
+          {store.stack.adapter === 'kibo' && (
+            <Link href={editUrl({ page: 'kibo' })} className={pageKey === 'kibo' ? 'is-active' : ''}>Kibo account</Link>
+          )}
           <h3>Versions</h3>
           <ul className="st-versions">
             {versions.map((v) => (
@@ -160,8 +168,10 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           <>
             <section className="st-builder__main">
           {pageKey === 'vtex' ? await (async () => {
-            const secrets = await loadStoreSecrets(storeId);
-            const envAccount = process.env['VTEX_ACCOUNT']?.trim();
+            const account = await storeAccount(storeId);
+            const secrets = account.values;
+            const DEFAULT_VTEX_ACCOUNT = account.defaultVtexAccount;
+            const envAccount = account.env.VTEX_ACCOUNT ?? undefined;
             const activeAccount = secrets['VTEX_ACCOUNT'] || envAccount || DEFAULT_VTEX_ACCOUNT;
             const sourceLabel =
               store.stack.adapter !== 'vtex'
@@ -227,14 +237,17 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                   </div>
                 </form>
                 {secrets['VTEX_ACCOUNT'] && (
-                  <form action={resetVtexAccountAction}>
+                  <form action={resetPlatformAccountAction}>
                     <input type="hidden" name="storeId" value={storeId} />
+                    <input type="hidden" name="adapterId" value="vtex" />
                     <button className="st-secondary" type="submit">Reset to default ({DEFAULT_VTEX_ACCOUNT})</button>
                   </form>
                 )}
               </div>
             );
-          })() : pageKey === 'theme' ? (() => {
+          })() : pageKey === 'kibo' && store.stack.adapter === 'kibo' ? (
+            <KiboAccountPanel storeId={storeId} account={await storeAccount(storeId).catch(() => null)} />
+          ) : pageKey === 'theme' ? (() => {
             const headerSection = draft.chrome.header.find((s) => s.component === 'site-header');
             const currentLogo = typeof headerSection?.props['logo'] === 'string' ? headerSection.props['logo'] : store.name;
             const currentLogoUrl = typeof headerSection?.props['logoUrl'] === 'string' ? headerSection.props['logoUrl'] : '';
@@ -283,7 +296,7 @@ export default async function BuilderPage({ params, searchParams }: Props) {
                 <form action={addSectionAction} className="st-add">
                   {hidden()}
                   <select name="component" aria-label="Section to add">
-                    {Object.keys(ADDABLE).map((c) => <option key={c} value={c}>{componentRegistry[c]?.label ?? c}</option>)}
+                    {Object.keys(ADDABLE).filter((c) => !c.startsWith('cms-') || hasCms).map((c) => <option key={c} value={c}>{componentRegistry[c]?.label ?? c}</option>)}
                   </select>
                   <button className="st-secondary" type="submit">Add section</button>
                 </form>

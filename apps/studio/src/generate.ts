@@ -1,4 +1,3 @@
-import 'server-only';
 import { z } from 'zod';
 import { providersFor, type ProviderChoice } from '@trika/ai';
 import type { Section, SitePurpose, Template, Theme } from '@trika/page-schema';

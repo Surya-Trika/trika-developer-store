@@ -49,11 +49,15 @@ Thumbs.db
 # Next.js
 .next
 out
-apps/storefront/data/sites/*
-!apps/storefront/data/sites/.gitkeep
-apps/storefront/data/secrets/
-apps/storefront/data/.secrets-key
 .env.local
+# Runtime files shared by the backend services (DATA_DIR)
+/data/sites/*
+!/data/sites/.gitkeep
+/data/secrets/
+/data/.secrets-key
+/data/stores.local.json
+/data/generations/
+/.env
 apps/storefront/data/stores.local.json
 
 # BEGIN AI-DLC:gitignore

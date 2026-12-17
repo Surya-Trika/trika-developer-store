@@ -28,6 +28,40 @@ export interface Product {
   defaultVariantId: string;
 }
 
+/**
+ * A signed-in shopper as the platform returned it. The tokens are the
+ * platform's own (e.g. a Kibo customer auth ticket) and never leave the server.
+ */
+export interface ShopperAuth {
+  customerId: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  accessToken?: string;
+  /** Epoch milliseconds. */
+  accessTokenExpiresAt?: number;
+  refreshToken?: string;
+  /** Epoch milliseconds; the session ends here at the latest. */
+  refreshTokenExpiresAt?: number;
+}
+
+export interface ShopperRegistration {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+}
+
+/** A physical store or dealer, for the store locator. */
+export interface StoreLocation {
+  id: string;
+  name: string;
+  address: string;
+  phone?: string;
+  lat?: number;
+  lng?: number;
+}
+
 export interface Category {
   id: string;
   slug: string;

@@ -1,28 +1,25 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { buildDddStorefrontZip } from '../../../../../lib/export-ddd';
-import { loadStoreSecrets } from '../../../../../lib/secrets';
-import { getSiteForRequest } from '../../../../../lib/site-store';
-import { getStore } from '../../../../../lib/stores';
+import { apiFetch, ApiError, seg } from '../../../../../lib/api';
+import { storeAccessStatus } from '../../../../../lib/studio-access';
 
+/** The store's code as a ZIP, built by the studio service. Only for someone who may manage the store. */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const store = await getStore(storeId);
-  if (!store) {
-    return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  const access = await storeAccessStatus(storeId);
+  if (access === 401) return NextResponse.json({ error: 'Sign in to download this store' }, { status: 401 });
+  if (access === 404) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  try {
+    const res = await apiFetch(`/studio/stores/${seg(storeId)}/export`);
+    return new NextResponse(res.body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': res.headers.get('content-disposition') ?? `attachment; filename="${storeId}-ddd-storefront.zip"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (error) {
+    const status = error instanceof ApiError ? error.status : 500;
+    return NextResponse.json({ error: (error as Error).message }, { status: status === 404 ? 404 : 502 });
   }
-
-  const [site, secrets] = await Promise.all([
-    getSiteForRequest(store, false),
-    store.stack.hasCredentials ? loadStoreSecrets(store.id).catch(() => ({})) : Promise.resolve({}),
-  ]);
-  const bytes = await buildDddStorefrontZip(store, site, secrets);
-
-  return new NextResponse(Buffer.from(bytes), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${store.id}-ddd-storefront.zip"`,
-      'Cache-Control': 'no-store',
-    },
-  });
 }

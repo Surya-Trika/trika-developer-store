@@ -2,28 +2,34 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { saveStoreSecrets } from '../../../lib/secrets';
-import { adapters, markStoreConnected } from '../../../lib/stores';
-import { testConnection } from '../../../lib/studio/create-store';
+import { api, seg } from '../../../lib/api';
+import { adapterInfos } from '../../../lib/stores';
+import { requireStoreAccess } from '../../../lib/studio-access';
 
+/** Only same-site paths: returnTo comes from the form, so an absolute URL would be an open redirect. */
+const safePath = (value: string, fallback: string) => (value.startsWith('/') && !value.startsWith('//') ? value : fallback);
+
+/**
+ * Tests and saves the store's own platform account (studio service). A blank
+ * secret keeps the saved one while the other settings are unchanged.
+ */
 export async function connectStoreAction(formData: FormData) {
   const storeId = String(formData.get('storeId') ?? '').trim();
   const adapterId = String(formData.get('adapterId') ?? '').trim();
-  const returnTo = String(formData.get('returnTo') ?? `/studio/${storeId}`).trim();
+  const returnTo = safePath(String(formData.get('returnTo') ?? '').trim(), `/studio/${storeId}`);
   if (!storeId || !adapterId) return;
+  // Saving an account replaces where the store's data and orders go: only its owner may do that.
+  await requireStoreAccess(storeId);
 
-  const info = adapters.list().find((a) => a.id === adapterId);
+  const info = (await adapterInfos()).find((a) => a.id === adapterId);
   if (!info) return;
 
   const credentials = Object.fromEntries(
     info.settings.map((s) => [s.key, String(formData.get(`cred.${s.key}`) ?? '').trim()]),
   );
-  const nonEmpty = Object.fromEntries(Object.entries(credentials).filter(([, v]) => Boolean(v)));
 
   try {
-    await testConnection(adapterId, credentials);
-    await saveStoreSecrets(storeId, nonEmpty);
-    await markStoreConnected(storeId, adapterId);
+    await api.post(`/studio/stores/${seg(storeId)}/connect`, { adapterId, credentials });
   } catch (error) {
     const msg = encodeURIComponent((error as Error).message.slice(0, 200));
     const sep = returnTo.includes('?') ? '&' : '?';
@@ -41,12 +47,17 @@ export async function connectStoreAction(formData: FormData) {
   redirect(returnTo);
 }
 
-export async function resetVtexAccountAction(formData: FormData) {
+/** Forgets the store's own account, so it uses the server's (VTEX: the default demo account). */
+export async function resetPlatformAccountAction(formData: FormData) {
   const storeId = String(formData.get('storeId') ?? '').trim();
-  if (!storeId) return;
-  await saveStoreSecrets(storeId, {});
+  const adapterId = String(formData.get('adapterId') ?? '').trim();
+  const info = (await adapterInfos()).find((a) => a.id === adapterId);
+  if (!storeId || !info) return;
+  await requireStoreAccess(storeId);
+  await api.post(`/studio/stores/${seg(storeId)}/reset-account`, { adapterId });
   revalidatePath(`/studio/${storeId}`);
   revalidatePath(`/studio/${storeId}/edit`);
   revalidatePath('/');
-  redirect(`/studio/${storeId}/edit?page=vtex&notice=${encodeURIComponent('Reset to default VTEX account (trika)')}`);
+  const notice = adapterId === 'vtex' ? 'Reset to default VTEX account (trika)' : `Reset to the server's ${info.label} account`;
+  redirect(`/studio/${storeId}/edit?page=${adapterId}&notice=${encodeURIComponent(notice)}`);
 }

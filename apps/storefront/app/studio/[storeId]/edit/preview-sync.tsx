@@ -31,7 +31,7 @@ export function PreviewSync({ storeId, currentPageKey, pages }: Props) {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return;
       if (e.data?.type !== 'trika:preview-route') return;
-      if (['header', 'footer', 'theme', 'vtex'].includes(currentPageKey)) return;
+      if (['header', 'footer', 'theme', 'vtex', 'kibo'].includes(currentPageKey)) return;
 
       const pathname = typeof e.data.pathname === 'string' ? e.data.pathname : '/';
       const matchedId = matchPageId(pathname, pages);
