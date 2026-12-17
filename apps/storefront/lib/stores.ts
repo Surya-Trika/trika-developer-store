@@ -38,6 +38,10 @@ export async function renameStore(storeId: string, newName: string): Promise<boo
   }
 }
 
+export async function updateStorePackages(storeId: string, packages: string[]): Promise<void> {
+  await api.put(`/studio/stores/${seg(storeId)}/packages`, { packages });
+}
+
 export async function deleteStore(storeId: string): Promise<boolean> {
   return (await api.delete<{ removed: boolean }>(`/studio/stores/${seg(storeId)}`)).removed;
 }

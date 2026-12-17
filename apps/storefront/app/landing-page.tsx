@@ -20,7 +20,7 @@ export function LandingPage({ user, storeCount }: Props) {
         <div className="lp-nav__inner">
           <Link href="/" className="lp-brand">
             <span className="lp-brand__mark">T</span>
-            <span>Trika Technologies · Developer Store</span>
+            <span>Trika Technologies · NexGen</span>
           </Link>
           <nav className="lp-nav__links">
             <a href="#features">Features</a>
@@ -41,7 +41,7 @@ export function LandingPage({ user, storeCount }: Props) {
         <div className="lp-hero__badge">Trika Technologies · AI-Powered Composable Commerce</div>
         <h1>Launch a production storefront in minutes, on any commerce stack.</h1>
         <p className="lp-hero__lead">
-          Trika Technologies Developer Store lets you connect VTEX, Kibo, or our built-in catalog. Our guided Studio
+          Trika Technologies NexGen lets you connect VTEX, Kibo, or our built-in catalog. Our guided Studio
           wizard and AI Design Engine craft your brand copy, colour system, and pages — ready to edit
           live and publish instantly.
         </p>

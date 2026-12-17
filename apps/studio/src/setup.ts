@@ -69,6 +69,12 @@ const PLATFORM_PACKAGES: Record<string, StackPackage[]> = {
     { id: 'checkout-orderform', label: 'Checkout (orderForm)', note: '/api/checkout/pub/orderForm (cart, shipping, profile)', defaultSelected: true },
     { id: 'oms', label: 'OMS (Orders)', note: '/api/oms/pvt/orders (order lifecycle & fulfillment)', defaultSelected: true },
     { id: 'pricing', label: 'Pricing & Promotions', note: '/api/pricing & /api/rnb (price tables & promos)' },
+    { id: 'custom-searchspring', label: 'Searchspring', note: 'Custom merchandising, facets & relevance overlay' },
+    { id: 'custom-algolia', label: 'Algolia Search', note: 'Instant search index & AI recommendations' },
+    { id: 'custom-stripe', label: 'Stripe Payments', note: 'Custom payment gateway & checkout webhooks' },
+    { id: 'custom-erp', label: 'Custom ERP / Webhook', note: 'Real-time order sync & inventory feed' },
+    { id: 'auth-vtex', label: 'VTEX Core Login', note: 'Shopper email OTP & VTEX ID password sign-in', defaultSelected: true },
+    { id: 'auth-google', label: 'Google Login', note: 'Continue with Google OAuth on storefront' },
   ],
   kibo: [
     { id: 'catalog-search', label: 'Catalog & Search', note: 'catalogStorefront (products, categories, search)', defaultSelected: true },
@@ -76,6 +82,11 @@ const PLATFORM_PACKAGES: Record<string, StackPackage[]> = {
     { id: 'orders', label: 'Order Management (OMS)', note: 'commerce.orders (tracking, fulfillment, returns)', defaultSelected: true },
     { id: 'inventory', label: 'Inventory & BOPIS', note: 'inventory (multi-location stock, ship-from-store)', defaultSelected: true },
     { id: 'customers', label: 'Customers & B2B', note: 'commerce.customer (accounts, B2B orgs & price lists)' },
+  ],
+  custom: [
+    { id: 'searchspring-search', label: 'Searchspring Search & Merchandising', note: 'search.json (results, facets, sorting, category hierarchy)', defaultSelected: true },
+    { id: 'catalog-api', label: 'Custom Catalog API', note: 'GET /products & GET /categories (REST integration)' },
+    { id: 'checkout-api', label: 'Built-in Cart, Checkout & OMS', note: 'Card, UPI & Cash on delivery', defaultSelected: true },
   ],
 };
 
@@ -86,8 +97,8 @@ export function stackOptions(): StackOption[] {
     label: info.label,
     settings: info.settings.map((s) => ({ ...s, fromServer: Boolean(process.env[s.key]) })),
     packages: PLATFORM_PACKAGES[info.id] ?? [],
-    checkout: info.id === 'mock' ? 'built-in' : info.id === 'vtex' ? 'hosted' : 'not-yet',
-    oms: info.id === 'mock' ? 'built-in' : 'platform',
+    checkout: info.id === 'mock' || info.id === 'custom' ? 'built-in' : info.id === 'vtex' ? 'hosted' : 'not-yet',
+    oms: info.id === 'mock' || info.id === 'custom' ? 'built-in' : 'platform',
   }));
 }
 

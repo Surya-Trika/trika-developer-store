@@ -11,7 +11,7 @@ import { BackButton } from './back-button';
 import { StudioForm, type TemplateCard } from './studio-form';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Studio Wizard | Trika Developer Store' };
+export const metadata: Metadata = { title: 'Studio Wizard | NexGen' };
 
 const PURPOSES: { id: SitePurpose; label: string; note: string }[] = [
   { id: 'fashion', label: 'Fashion', note: 'Clothing, shoes, accessories' },
@@ -45,7 +45,7 @@ export default async function StudioPage() {
     <div className="st">
       <header className="st-top">
         <BackButton href="/" />
-        <Link className="st-logo" href="/">Trika Developer Store</Link>
+        <Link className="st-logo" href="/">NexGen</Link>
         <span className="st-top__tag">Wizard</span>
         <div className="st-top__right">
           <Link className="st-top__link" href="/studio/stores">Your stores ({stores.length})</Link>

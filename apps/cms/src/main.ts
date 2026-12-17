@@ -55,7 +55,7 @@ app.post('/stores/:storeId/edits', async (request) => {
   const { storeId } = StoreParams.parse(request.params);
   const body = z
     .object({
-      op: z.enum(['move', 'remove', 'add', 'update', 'theme', 'add-cms-sections']),
+      op: z.enum(['move', 'remove', 'add', 'update', 'theme', 'add-cms-sections', 'add-page', 'remove-page']),
       page: z.string().default('home'),
       fields: z.array(z.tuple([z.string(), z.string()])).default([]),
     })

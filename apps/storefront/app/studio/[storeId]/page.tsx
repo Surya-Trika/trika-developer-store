@@ -13,7 +13,7 @@ function Top() {
   return (
     <header className="st-top">
       <BackButton href="/studio/stores" />
-      <Link className="st-logo" href="/studio">Trika Developer Store</Link>
+      <Link className="st-logo" href="/studio">NexGen</Link>
       <span className="st-top__tag">Studio</span>
       <Link className="st-top__link" href="/studio/stores">Your stores</Link>
     </header>

@@ -24,6 +24,27 @@ interface Props {
   initialValues?: Record<string, string | string[]>;
 }
 
+const SEARCH_BUNDLE_IDS = new Set(['intelligent-search', 'custom-searchspring', 'custom-algolia']);
+const LOGIN_BUNDLE_IDS = new Set(['auth-vtex', 'auth-google']);
+
+function handlePackageToggle(e: ChangeEvent<HTMLInputElement>) {
+  const input = e.currentTarget;
+  if (!input.checked) return;
+  const group = SEARCH_BUNDLE_IDS.has(input.value)
+    ? SEARCH_BUNDLE_IDS
+    : LOGIN_BUNDLE_IDS.has(input.value)
+      ? LOGIN_BUNDLE_IDS
+      : null;
+  if (!group) return;
+  const container = input.closest('.st-connect');
+  if (!container) return;
+  container.querySelectorAll<HTMLInputElement>('input[name="packages"]').forEach((other) => {
+    if (other !== input && group.has(other.value)) {
+      other.checked = false;
+    }
+  });
+}
+
 const STEPS = [
   { id: 0, title: 'Brand' },
   { id: 1, title: 'Purpose' },
@@ -62,6 +83,22 @@ const COMING_SOON_PLATFORMS = [
   { id: 'woocommerce', label: 'WooCommerce', note: 'REST & Store API' },
 ];
 
+/** Integrations under "Custom Integration". Keep in step with CUSTOM_PROVIDERS in backend-core's custom-adapter.ts. */
+const CUSTOM_PROVIDERS = [
+  { id: 'searchspring', label: 'Searchspring', note: 'Search, merchandising & facets (demo data)', available: true },
+  { id: 'rest', label: 'Custom REST API', note: 'Your own /products & /categories endpoints', available: true },
+  { id: 'algolia', label: 'Algolia', note: 'Search & discovery', available: false },
+  { id: 'constructor', label: 'Constructor', note: 'Product discovery', available: false },
+];
+
+/** Custom-integration fields shown only for one provider (toggled in CSS). */
+const CUSTOM_FIELD_PROVIDER: Record<string, string> = {
+  SEARCHSPRING_SITE_ID: 'searchspring',
+  CUSTOM_API_URL: 'rest',
+  CUSTOM_API_KEY: 'rest',
+  CUSTOM_HEALTH_PATH: 'rest',
+};
+
 const PLACEHOLDERS: Record<string, string> = {
   VTEX_ACCOUNT: 'e.g. mystore (optional — defaults to trika)',
   VTEX_ENVIRONMENT: 'vtexcommercestable',
@@ -71,6 +108,10 @@ const PLACEHOLDERS: Record<string, string> = {
   KIBO_AUTH_HOST: 'home.mozu.com',
   KIBO_CLIENT_ID: 'Tenant.App.1.0.0.Release',
   KIBO_CURRENCY: 'USD',
+  SEARCHSPRING_SITE_ID: 'e.g. abc123 (optional — demo data is used for now)',
+  CUSTOM_API_URL: 'https://api.yourstore.com',
+  CUSTOM_HEALTH_PATH: '/health (optional, defaults to /health or /products)',
+  CUSTOM_CURRENCY: 'USD',
 };
 
 function SubmitButton() {
@@ -165,6 +206,9 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
         (s) => s.required && !s.fromServer && !String(data.get(`cred.${s.key}`) ?? '').trim(),
       );
       if (missing.length) return `Enter the ${option?.label} ${missing.map((m) => m.label).join(', ')}.`;
+      if (stackId === 'custom' && data.get('cred.CUSTOM_PROVIDER') === 'rest' && !String(data.get('cred.CUSTOM_API_URL') ?? '').trim()) {
+        return 'Enter the API Base URL for your custom REST API.';
+      }
     }
     if (current === 6) {
       const stackId = String(data.get('stack') ?? '');
@@ -314,7 +358,11 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
               <input type="radio" name="stack" value={s.id} defaultChecked={one('stack', 'mock') === s.id} required />
               <strong>{s.label}</strong>
               <small>
-                {s.id === 'mock' ? 'Sample products, nothing to connect' : `Connect your ${s.label} account`}
+                {s.id === 'mock'
+                  ? 'Sample products, nothing to connect'
+                  : s.id === 'custom'
+                    ? 'Searchspring or your own REST API'
+                    : `Connect your ${s.label} account`}
               </small>
             </label>
           ))}
@@ -334,24 +382,97 @@ export function StudioForm({ purposes, stacks, templates, gemini, claude, ollama
             <div key={s.id} className={`st-connect st-connect--${s.id}`}>
               <p className="st-connect__title">{s.label} DDD packages &amp; modules</p>
               <div className="st-checks">
-                {s.packages.map((pkg) => (
-                  <label key={pkg.id} className="st-check">
-                    <input
-                      type="checkbox"
-                      name="packages"
-                      value={pkg.id}
-                      defaultChecked={selectedPkgs.includes(pkg.id)}
-                    />
-                    <span>
-                      <strong>{pkg.label}</strong> <small>{pkg.note}</small>
-                    </span>
-                  </label>
-                ))}
+                {s.packages
+                  .filter((pkg) => !pkg.id.startsWith('custom-') && !pkg.id.startsWith('auth-'))
+                  .map((pkg) => (
+                    <label key={pkg.id} className="st-check">
+                      <input
+                        type="checkbox"
+                        name="packages"
+                        value={pkg.id}
+                        defaultChecked={selectedPkgs.includes(pkg.id)}
+                        onChange={handlePackageToggle}
+                      />
+                      <span>
+                        <strong>{pkg.label}</strong> <small>{pkg.note}</small>
+                      </span>
+                    </label>
+                  ))}
               </div>
+              {s.packages.some((pkg) => pkg.id.startsWith('custom-')) && (
+                <>
+                  <p className="st-connect__title">Custom integrations <small>(optional)</small></p>
+                  <div className="st-checks">
+                    {s.packages
+                      .filter((pkg) => pkg.id.startsWith('custom-'))
+                      .map((pkg) => (
+                        <label key={pkg.id} className="st-check">
+                          <input
+                            type="checkbox"
+                            name="packages"
+                            value={pkg.id}
+                            defaultChecked={selectedPkgs.includes(pkg.id)}
+                            onChange={handlePackageToggle}
+                          />
+                          <span>
+                            <strong>{pkg.label}</strong> <small>{pkg.note}</small>
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                </>
+              )}
+              {s.packages.some((pkg) => pkg.id.startsWith('auth-')) && (
+                <>
+                  <p className="st-connect__title">Storefront login options</p>
+                  <div className="st-checks">
+                    {s.packages
+                      .filter((pkg) => pkg.id.startsWith('auth-'))
+                      .map((pkg) => (
+                        <label key={pkg.id} className="st-check">
+                          <input
+                            type="checkbox"
+                            name="packages"
+                            value={pkg.id}
+                            defaultChecked={selectedPkgs.includes(pkg.id)}
+                            onChange={handlePackageToggle}
+                          />
+                          <span>
+                            <strong>{pkg.label}</strong> <small>{pkg.note}</small>
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                </>
+              )}
               <p className="st-connect__title">Connect {s.label}</p>
+              {s.id === 'custom' && (
+                <div className="st-cards st-cards--3 st-provider-cards" role="radiogroup" aria-label="Integration">
+                  {CUSTOM_PROVIDERS.map((p) => (
+                    <label key={p.id} className={`st-card ${p.available ? '' : 'is-disabled'}`} aria-disabled={!p.available}>
+                      <input
+                        type="radio"
+                        name="cred.CUSTOM_PROVIDER"
+                        value={p.id}
+                        disabled={!p.available}
+                        defaultChecked={one('cred.CUSTOM_PROVIDER', 'searchspring') === p.id}
+                      />
+                      {!p.available && <span className="st-coming-soon">Coming soon</span>}
+                      <strong>{p.label}</strong>
+                      <small>{p.note}</small>
+                    </label>
+                  ))}
+                </div>
+              )}
               <div className="st-connect__grid">
-                {s.settings.map((f) => (
-                  <label key={f.key} className="st-field">
+                {s.settings
+                  .filter((f) =>
+                    s.id === 'vtex'
+                      ? f.key === 'VTEX_ACCOUNT'
+                      : f.key !== 'CUSTOM_PROVIDER' && f.key !== 'VTEX_AUTH_COOKIE',
+                  )
+                  .map((f) => (
+                  <label key={f.key} className={`st-field ${CUSTOM_FIELD_PROVIDER[f.key] ? `st-field--${CUSTOM_FIELD_PROVIDER[f.key]}` : ''}`}>
                     <span>
                       {f.label}
                       {!f.required && <small> (optional)</small>}

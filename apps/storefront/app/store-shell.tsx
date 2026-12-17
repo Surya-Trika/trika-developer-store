@@ -63,7 +63,17 @@ export async function StoreShell({ store, site, adapter, match, context, cartId,
       <ShopperAuthModal
         storeName={store.name}
         shopper={shopperUser ? { name: shopperUser.name, email: shopperUser.email } : null}
-        options={{ accounts: Boolean(adapter.signIn), canRegister: Boolean(adapter.register) }}
+        options={(() => {
+          const pkgs = store.stack.packages ?? [];
+          const hasAuthChoice = pkgs.some((p) => p.startsWith('auth-'));
+          const allowVtex = !hasAuthChoice || pkgs.includes('auth-vtex');
+          return {
+            accounts: allowVtex && Boolean(adapter.signIn),
+            canRegister: allowVtex && Boolean(adapter.register),
+            canOtp: allowVtex && Boolean(adapter.requestSignInCode),
+            canGoogle: pkgs.includes('auth-google'),
+          };
+        })()}
       />
       <SearchDropdown />
     </div>

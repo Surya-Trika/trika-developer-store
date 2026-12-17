@@ -24,10 +24,10 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const { slug = [] } = await params;
   const rawParams = await searchParams;
   if (slug.length === 0 && !rawParams['store']) {
-    return { title: 'Trika Technologies Developer Store' };
+    return { title: 'Trika Technologies · NexGen' };
   }
   const store = await currentStore();
-  if (!store) return { title: 'Trika Technologies Developer Store' };
+  if (!store) return { title: 'Trika Technologies · NexGen' };
   const site = await getSiteForRequest(store, false);
   const match = matchRoute(slug, site, store);
   return { title: match ? `${match.page.title} | ${store.name}` : store.name };
@@ -43,7 +43,13 @@ export default async function StorePage({ params, searchParams }: Props) {
   const [cookieStore, headerList] = await Promise.all([cookies(), headers()]);
   const embedPreviewCookie = cookieStore.get('embed_preview')?.value;
   const referer = headerList.get('referer') ?? '';
-  const isEmbedReq = query['embed'] === '1' || Boolean(embedPreviewCookie) || /\/studio\/[^/]+\/edit/.test(referer);
+  const isIframe = headerList.get('sec-fetch-dest') === 'iframe';
+  const isEmbedReq =
+    query['embed'] === '1' ||
+    isIframe ||
+    Boolean(embedPreviewCookie) ||
+    Boolean(headerList.get('x-store-id')) ||
+    /\/studio\/[^/]+\/edit/.test(referer);
 
   // Plain "/" without "?store=" renders the Trika LandingPage only outside embedded edit previews.
   if (slug.length === 0 && !query['store'] && !isEmbedReq) {

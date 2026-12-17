@@ -2,7 +2,7 @@ import './global.css';
 import { UiEffects } from './ui-effects';
 
 export const metadata = {
-  title: 'Trika Developer Store',
+  title: 'NexGen | Trika Technologies',
   description: 'Storefront rendered from the store configuration and published pages.',
 };
 

@@ -67,6 +67,8 @@ export function remoteAdapter(storeId: string, d: AdapterDescription): CommerceA
     ping: optional('ping'),
     listLocations: optional('listLocations'),
     signIn: optional('signIn'),
+    requestSignInCode: optional('requestSignInCode'),
+    verifySignInCode: optional('verifySignInCode'),
     register: optional('register'),
     signOut: optional('signOut'),
     hostedCheckoutUrl: template ? (cartId: string) => template.replace(d.cartIdToken, encodeURIComponent(cartId)) : undefined,
