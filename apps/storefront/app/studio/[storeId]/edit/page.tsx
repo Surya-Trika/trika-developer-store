@@ -131,13 +131,14 @@ export default async function BuilderPage({ params, searchParams }: Props) {
           <Link href={editUrl({ page: 'header' })} className={pageKey === 'header' ? 'is-active' : ''}>Header</Link>
           <Link href={editUrl({ page: 'footer' })} className={pageKey === 'footer' ? 'is-active' : ''}>Footer</Link>
           <Link href={editUrl({ page: 'theme' })} className={pageKey === 'theme' ? 'is-active' : ''}>Brand, colours &amp; font</Link>
-          {store.stack.adapter === 'vtex' && (
-            <Link href={editUrl({ page: 'vtex' })} className={pageKey === 'vtex' ? 'is-active' : ''}>VTEX account</Link>
-          )}
+          <Link href={editUrl({ page: 'architecture' })} className={pageKey === 'architecture' ? 'is-active' : ''}>Architecture diagram</Link>
+          <h3>Account</h3>
+          <Link href={editUrl({ page: 'vtex' })} className={pageKey === 'vtex' ? 'is-active' : ''}>
+            VTEX account <small>{store.stack.adapter === 'vtex' ? 'connected' : store.stack.adapter}</small>
+          </Link>
           {store.stack.adapter === 'kibo' && (
             <Link href={editUrl({ page: 'kibo' })} className={pageKey === 'kibo' ? 'is-active' : ''}>Kibo account</Link>
           )}
-          <Link href={editUrl({ page: 'architecture' })} className={pageKey === 'architecture' ? 'is-active' : ''}>Architecture diagram</Link>
           <h3>Versions</h3>
           <ul className="st-versions">
             {versions.map((v) => (
@@ -166,17 +167,20 @@ export default async function BuilderPage({ params, searchParams }: Props) {
         ) : (
           <>
             <section className="st-builder__main">
-          {pageKey === 'vtex' && store.stack.adapter === 'vtex' ? await (async () => {
+          {pageKey === 'vtex' ? await (async () => {
             const account = await storeAccount(storeId);
             const secrets = account.values;
             const DEFAULT_VTEX_ACCOUNT = account.defaultVtexAccount;
             const envAccount = account.env.VTEX_ACCOUNT ?? undefined;
             const activeAccount = secrets['VTEX_ACCOUNT'] || envAccount || DEFAULT_VTEX_ACCOUNT;
-            const sourceLabel = secrets['VTEX_ACCOUNT']
-              ? 'Custom store account'
-              : envAccount
-                ? 'Server environment'
-                : 'Built-in default';
+            const sourceLabel =
+              store.stack.adapter !== 'vtex'
+                ? `Currently ${store.stack.adapter} (save to switch to VTEX)`
+                : secrets['VTEX_ACCOUNT']
+                  ? 'Custom store account'
+                  : envAccount
+                    ? 'Server environment'
+                    : 'Built-in default';
             return (
               <div className="st-panel">
                 <div className="st-pattern-head">
