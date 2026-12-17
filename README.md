@@ -49,6 +49,15 @@ Open http://localhost:3000/studio. The client goes through eight steps, then cli
 
 The connection test runs straight away, so wrong settings show on the form. The AI then writes the store's text and picks its colours in the background: the studio service queues a Kafka job, and its worker publishes the first version. The result page shows progress and refreshes by itself until the store is live. **Your stores**, at the bottom of the Studio, links to each store, its page builder and (for the built-in OMS) its orders.
 
+### Export: the project zip
+
+**Download** on a store gives its storefront as a standalone Next.js project (`<store>-storefront.zip`), organised by domain (catalog, cart, checkout, cms). The zip is ready to run as one container per tenant:
+
+- `Dockerfile`: a multi-stage build to a small Next.js standalone server that runs as a non-root user and has a health check.
+- `docker-compose.yml`: `docker compose up -d --build` runs it with a read-only filesystem, no extra privileges, and memory and CPU limits.
+- `GET /api/health` for Docker and load balancers.
+- Platform settings (`VTEX_*`, `KIBO_*`) are read when the container starts, from `.env` or `--env-file`. They are never written into the zip, and `.dockerignore` keeps `.env` files out of the image, so one image can run with any tenant's settings.
+
 ## Page builder
 
 `/studio/<store>/edit` edits a draft of the site:
@@ -127,6 +136,18 @@ packages/ai            Gemini and Ollama JSON providers                       (t
 
 Publishing writes a new version file, and the next request shows it. No rebuild or restart is needed. `rollback()` republishes an older version.
 
+## Tests and CI
+
+```bash
+pnpm nx run-many -t test          # unit tests: no Redis, Kafka or Postgres needed
+pnpm infra:up && pnpm dev:services
+pnpm nx e2e @trika/services-e2e   # end-to-end, through the gateway
+```
+
+- **Unit tests** use Node's built-in test runner (`node:test`, run with `tsx`) and sit next to the code as `*.test.ts`: shared Redis and Kafka helpers in `backend-core`, sessions in identity, and the order store in catalog. Set `TEST_DATABASE_URL` to also run the order-store tests against Postgres.
+- **End-to-end tests** (`apps/services-e2e`) call the gateway the way the storefront does. They cover sessions, products, cart and checkout, per-store order numbers, and a store's whole life: create (a Kafka job), builder edit, publish, rollback, rename (a Kafka event), export, and delete with cleanup in every service. Throwaway stores are created and deleted on each run. Set `GATEWAY_URL` and `GATEWAY_API_KEY` to point them at another stack.
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`. One job runs `nx sync:check`, then lint, typecheck, unit tests and build for the projects a change affects. A second job starts Redis, Kafka and Postgres, runs the services with `INTERNAL_API_TOKEN` and `GATEWAY_API_KEY` set, and runs the end-to-end suite.
+
 ## Routes
 
 `/` home · `/c/<category>` PLP · `/p/<product>` PDP · `/search?q=` search · `/cart` cart · content pages by path (e.g. `/about`)
@@ -140,7 +161,7 @@ Publishing writes a new version file, and the next request shows it. No rebuild 
 - The storefront (`type:app`) may use only `type:sdk`, `type:schema`, `type:ui` and `type:template`. Platforms, AI and data are reached through the gateway.
 - Services (`type:service`) may use the shared backend code (`type:backend`) and the libraries, never another service.
 
-Run `npx nx run-many -t lint` to check.
+Run `pnpm nx run-many -t lint` to check.
 
 ## Add a platform
 

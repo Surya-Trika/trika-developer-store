@@ -7,7 +7,23 @@
     "sourceRoot": "apps/studio/src",
     "tags": [
       "type:service"
-    ]
+    ],
+    "targets": {
+      "typecheck": {
+        "command": "tsc --noEmit -p tsconfig.json",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^typecheck"
+        ],
+        "cache": true,
+        "inputs": [
+          "default",
+          "^default"
+        ]
+      }
+    }
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts",

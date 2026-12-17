@@ -23,5 +23,27 @@
     "src/**/*.tsx",
     "src/**/*.json"
   ],
-  "references": [{ "path": "../commerce-sdk/tsconfig.lib.json" }, { "path": "../page-schema/tsconfig.lib.json" }, { "path": "../components/tsconfig.lib.json" }, { "path": "../adapter-mock/tsconfig.lib.json" }, { "path": "../adapter-kibo/tsconfig.lib.json" }, { "path": "../adapter-vtex/tsconfig.lib.json" }]
+  "references": [
+    {
+      "path": "../commerce-sdk/tsconfig.lib.json"
+    },
+    {
+      "path": "../page-schema/tsconfig.lib.json"
+    },
+    {
+      "path": "../components/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-mock/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-kibo/tsconfig.lib.json"
+    },
+    {
+      "path": "../adapter-vtex/tsconfig.lib.json"
+    }
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
 }

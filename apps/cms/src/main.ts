@@ -108,12 +108,13 @@ app.post('/internal/stores/:storeId/seed', async (request) => {
 const siteDir = (storeId: string) => path.join(DATA_DIR, 'sites', storeId.replace(/[^a-z0-9-]/g, ''));
 
 /** Keeps the logo and footer text in step with the store's new name, in the draft and every version. */
-async function renameInSiteFiles(storeId: string, oldName: string, newName: string) {
+/** Returns the live version number, or null when the store has no published version yet. */
+async function renameInSiteFiles(storeId: string, oldName: string, newName: string): Promise<number | null> {
   let files: string[];
   try {
     files = await readdir(siteDir(storeId));
   } catch {
-    return; // No site files yet.
+    return null; // No site files yet.
   }
   for (const f of files.filter((x) => x === 'draft.json' || /^v\d+\.json$/.test(x))) {
     const p = path.join(siteDir(storeId), f);
@@ -128,14 +129,19 @@ async function renameInSiteFiles(storeId: string, oldName: string, newName: stri
     }
     await writeFile(p, `${JSON.stringify(doc, null, 2)}\n`);
   }
+  const versions = files.map((f) => /^v(\d+)\.json$/.exec(f)?.[1]).filter(Boolean).map(Number);
+  return versions.length ? Math.max(...versions) : null;
 }
 
 async function startConsumers() {
   await bus('cms').subscribe('cms', [TOPICS.stores], async (_topic, event) => {
     switch (event.type) {
-      case 'store.renamed':
-        await renameInSiteFiles(event.storeId, event.oldName, event.newName);
+      case 'store.renamed': {
+        const live = await renameInSiteFiles(event.storeId, event.oldName, event.newName);
+        // The live site's text changed, so anything built from it (the tenant container) rebuilds.
+        if (live !== null) await published(event.storeId, live);
         break;
+      }
       case 'store.deleted':
         if (event.storeId.replace(/[^a-z0-9-]/g, '')) await rm(siteDir(event.storeId), { recursive: true, force: true });
         break;

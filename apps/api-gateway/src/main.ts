@@ -3,12 +3,12 @@ import { createService, env, INTERNAL_TOKEN_HEADER, SERVICES, startService, type
 
 /**
  * API gateway: the one address the storefront calls. /identity/*, /catalog/*,
- * /cms/* and /studio/* go to the matching service with the prefix removed.
+ * /cms/*, /studio/* and /deployer/* go to the matching service with the prefix removed.
  * Internal routes are never exposed, and when GATEWAY_API_KEY is set every
  * call must carry it in x-api-key.
  */
 const app = createService('gateway');
-const ROUTED: Exclude<ServiceName, 'gateway'>[] = ['identity', 'catalog', 'cms', 'studio'];
+const ROUTED: Exclude<ServiceName, 'gateway'>[] = ['identity', 'catalog', 'cms', 'studio', 'deployer'];
 const apiKey = env('GATEWAY_API_KEY');
 const internalToken = env('INTERNAL_API_TOKEN');
 

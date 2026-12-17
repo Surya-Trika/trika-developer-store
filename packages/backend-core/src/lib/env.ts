@@ -29,6 +29,7 @@ export const SERVICES = {
   catalog: { port: 4002, url: () => env('CATALOG_URL', 'http://localhost:4002') as string },
   cms: { port: 4003, url: () => env('CMS_URL', 'http://localhost:4003') as string },
   studio: { port: 4004, url: () => env('STUDIO_URL', 'http://localhost:4004') as string },
+  deployer: { port: 4005, url: () => env('DEPLOYER_URL', 'http://localhost:4005') as string },
 } as const;
 
 export type ServiceName = keyof typeof SERVICES;

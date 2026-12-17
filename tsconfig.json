@@ -32,21 +32,6 @@
     },
     {
       "path": "./packages/backend-core"
-    },
-    {
-      "path": "./apps/api-gateway"
-    },
-    {
-      "path": "./apps/identity"
-    },
-    {
-      "path": "./apps/catalog"
-    },
-    {
-      "path": "./apps/cms"
-    },
-    {
-      "path": "./apps/studio"
     }
   ]
 }

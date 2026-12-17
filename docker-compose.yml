@@ -59,6 +59,35 @@ services:
       timeout: 10s
       retries: 12
 
+  # Routes <store>.localhost:8088 (and verified client domains) to the tenant containers the
+  # deployer runs. It only watches containers labelled traefik.enable=true on trika-tenants.
+  traefik:
+    image: traefik:v3.6
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=trika-tenants
+      - --entrypoints.web.address=:80
+      - --ping=true
+      - --log.level=WARN
+    ports:
+      - '8088:80'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - tenants
+    healthcheck:
+      test: ['CMD', 'traefik', 'healthcheck', '--ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  # Created by `pnpm infra:up` (scripts/tenant-network.mjs), shared with the deployer.
+  tenants:
+    name: trika-tenants
+    external: true
+
 volumes:
   redis-data:
   kafka-data:

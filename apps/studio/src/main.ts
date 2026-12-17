@@ -194,6 +194,8 @@ app.get('/stores/:storeId/export', async (request, reply) => {
     .header('content-type', 'application/zip')
     .header('content-disposition', `attachment; filename="${store.id}-ddd-storefront.zip"`)
     .header('cache-control', 'no-store')
+    // The deployer tags the tenant image with the site version the zip was built from.
+    .header('x-site-version', String(site.version))
     .send(Buffer.from(bytes));
 });
 

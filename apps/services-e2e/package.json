@@ -1,0 +1,36 @@
+{
+  "name": "@trika/services-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests for the backend services, run through the API gateway against real Redis, Kafka and Postgres.",
+  "nx": {
+    "sourceRoot": "apps/services-e2e/src",
+    "tags": [
+      "type:e2e"
+    ],
+    "targets": {
+      "e2e": {
+        "command": "tsx --test --test-concurrency=1 \"src/**/*.e2e.ts\"",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "cache": false
+      },
+      "typecheck": {
+        "command": "tsc --noEmit -p tsconfig.json",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "cache": true,
+        "inputs": [
+          "default"
+        ]
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16"
+  }
+}

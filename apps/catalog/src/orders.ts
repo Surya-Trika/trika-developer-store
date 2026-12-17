@@ -46,7 +46,7 @@ const ensureSchema = schemaOnce([
    )`,
 ]);
 
-function postgresOrders(pool: NonNullable<ReturnType<typeof db>>): OrderStore {
+export function postgresOrders(pool: NonNullable<ReturnType<typeof db>>): OrderStore {
   return {
     async save(storeId, order) {
       await ensureSchema(pool);
@@ -96,7 +96,7 @@ function postgresOrders(pool: NonNullable<ReturnType<typeof db>>): OrderStore {
   };
 }
 
-function memoryOrders(): OrderStore {
+export function memoryOrders(): OrderStore {
   const byStore = new Map<string, Map<string, Order>>();
   const counters = new Map<string, number>();
   const ordersOf = (storeId: string) => {
