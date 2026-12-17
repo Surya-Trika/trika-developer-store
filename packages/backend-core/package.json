@@ -1,0 +1,42 @@
+{
+  "name": "@trika/backend-core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "nx": {
+    "name": "backend-core",
+    "tags": [
+      "type:backend"
+    ]
+  },
+  "dependencies": {
+    "@trika/adapter-kibo": "workspace:*",
+    "@trika/adapter-mock": "workspace:*",
+    "@trika/adapter-vtex": "workspace:*",
+    "@trika/commerce-sdk": "workspace:*",
+    "@trika/components": "workspace:*",
+    "@trika/page-schema": "workspace:*",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  },
+  "scripts": {
+    "test": "tsx --test \"src/**/*.test.ts\""
+  }
+}

@@ -21,6 +21,7 @@ import {
   statsBand,
   testimonials,
 } from './sections';
+import { cmsCategoryBanners, cmsFooter, cmsMegaMenu, cmsPromoBar, storeLocator } from './cms-sections';
 
 /**
  * The approved component registry. Pages may only use components listed here;
@@ -47,4 +48,9 @@ export const componentRegistry: Record<string, ComponentDefinition> = {
   'stats-band': statsBand,
   'newsletter-box': newsletterBox,
   'media-spotlight': mediaSpotlight,
+  'cms-promo-bar': cmsPromoBar,
+  'cms-footer': cmsFooter,
+  'cms-category-banners': cmsCategoryBanners,
+  'cms-mega-menu': cmsMegaMenu,
+  'store-locator': storeLocator,
 } as Record<string, ComponentDefinition>;

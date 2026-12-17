@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { adapterFor } from '../../../lib/stores';
-import { cartCookie, currentStore } from '../../../lib/request';
+import { currentCartId, currentStore, setCartId } from '../../../lib/request';
+import { getShopperSession } from '../../../lib/shopper-session';
 
 /**
  * Cart form handler (no client JavaScript needed).
@@ -13,11 +14,13 @@ export async function POST(request: NextRequest) {
   const form = await request.formData();
   const action = String(form.get('action') ?? '');
   const quantity = Math.max(0, Math.min(20, Number(form.get('quantity')) || 0));
-  const cookieName = cartCookie(store.id);
-
-  let cartId = request.cookies.get(cookieName)?.value;
+  // The cart id is kept in the shopper's session (identity service), not in a cookie of its own.
+  let cartId = await currentCartId(store.id);
   if (!cartId || !(await adapter.getCart(cartId))) {
-    cartId = (await adapter.createCart()).id;
+    // A signed-in shopper's cart is made theirs on platforms with customer accounts (Kibo).
+    const shopper = await getShopperSession(store.id);
+    cartId = (await adapter.createCart(shopper?.kind === 'account' ? shopper.auth : undefined)).id;
+    await setCartId(store.id, cartId);
   }
 
   if (action === 'add') {
@@ -32,7 +35,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Unknown action "${action}"` }, { status: 400 });
   }
 
-  const response = NextResponse.redirect(new URL('/cart', request.url), 303);
-  response.cookies.set(cookieName, cartId, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 30 });
-  return response;
+  return NextResponse.redirect(new URL('/cart', request.url), 303);
 }

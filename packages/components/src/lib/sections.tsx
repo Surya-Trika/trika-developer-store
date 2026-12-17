@@ -2,16 +2,9 @@ import { z } from 'zod';
 import { formatMoney } from '@trika/commerce-sdk';
 import { defineComponent } from './types';
 import { ProductCard } from './product-card';
+import { sanitizeHtml } from './sanitize';
 
 const Link = z.object({ label: z.string().min(1), href: z.string().min(1) });
-
-function sanitizeHtml(raw: string): string {
-  return raw
-    .replace(/<\s*(script|style|iframe|object|embed|svg|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-    .replace(/<\s*(script|style|iframe|object|embed|svg|form)\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s(href|src)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, ' $1="#"');
-}
 
 function RichContent({ text, className }: { text: string; className?: string }) {
   if (/<[a-z][\s\S]*>/i.test(text)) {
@@ -42,6 +35,13 @@ export const siteHeader = defineComponent({
     logoUrl: z.string().optional(),
     links: z.array(Link).default([]),
     showSearch: z.boolean().default(true),
+    /** Off when a mega menu below the header shows the categories instead. */
+    showNav: z.boolean().default(true),
+    /** Shopper sign in / sign out in the header. Works with the store platform's accounts (Kibo, demo catalog). */
+    showAccount: z.boolean().default(true),
+    signInLabel: z.string().min(1).default('Sign in'),
+    signOutLabel: z.string().min(1).default('Sign out'),
+    greeting: z.string().default('Hi,'),
   }),
   data: ['categories'],
   render: ({ props, data, context }) => {
@@ -73,7 +73,7 @@ export const siteHeader = defineComponent({
           <span>{props.logo}</span>
         </a>
         <nav className="ts-header__nav">
-          {links.map((l) => (
+          {props.showNav && links.map((l) => (
             <a key={l.href} href={l.href}>{l.label}</a>
           ))}
         </nav>
@@ -83,13 +83,20 @@ export const siteHeader = defineComponent({
               <input name="q" type="search" placeholder="Search" aria-label="Search products" />
             </form>
           )}
-          <a
-            href="/account"
-            className="ts-header__account"
-            {...(context.shopperName ? { 'data-shopper-account': '1' } : { 'data-shopper-signin': '1' })}
-          >
-            {context.shopperName || 'Sign in'}
-          </a>
+          {props.showAccount && (context.shopperName ? (
+            <div className="ts-header__account-group">
+              <a href="/account" className="ts-header__account" data-shopper-account="1">
+                {props.greeting ? `${props.greeting} ` : ''}{context.shopperName}
+              </a>
+              {/* A plain form, so signing out works without JavaScript too. */}
+              <form action="/api/account/sign-out" method="post" className="ts-header__signout">
+                <input type="hidden" name="next" value={context.path || '/'} />
+                <button type="submit">{props.signOutLabel}</button>
+              </form>
+            </div>
+          ) : (
+            <a href="/account" className="ts-header__account" data-shopper-signin="1">{props.signInLabel}</a>
+          ))}
           <a href="/cart" className="ts-header__cart">Cart</a>
         </div>
       </header>
@@ -155,7 +162,7 @@ export const productGrid = defineComponent({
     ctaHref: z.string().optional(),
   }),
   data: ['collection', 'category', 'search'],
-  render: ({ props, data }) => {
+  render: ({ props, data, context }) => {
     const items = data.kind === 'products' ? data.list.items : [];
     const isSlider = props.layout === 'slider';
     return (
@@ -176,7 +183,7 @@ export const productGrid = defineComponent({
           <p className="ts-muted">No products to show yet.</p>
         ) : (
           <div className={isSlider ? 'ts-slider' : 'ts-grid'} style={{ ['--cols' as string]: props.columns }}>
-            {items.map((p) => <ProductCard key={p.id} product={p} />)}
+            {items.map((p) => <ProductCard key={p.id} product={p} labels={context.labels} />)}
           </div>
         )}
       </section>
@@ -272,7 +279,7 @@ export const productListing = defineComponent({
           <p className="ts-muted">No products found.</p>
         ) : (
           <div className="ts-grid" style={{ ['--cols' as string]: props.columns }}>
-            {list.items.map((p) => <ProductCard key={p.id} product={p} />)}
+            {list.items.map((p) => <ProductCard key={p.id} product={p} labels={context.labels} />)}
           </div>
         )}
         {pages > 1 && (() => {
@@ -342,9 +349,10 @@ export const productDetail = defineComponent({
     showDescription: z.boolean().default(true),
   }),
   data: ['route-product'],
-  render: ({ props, data }) => {
+  render: ({ props, data, context }) => {
     if (data.kind !== 'product' || !data.product) return <p className="ts-muted">Product not found.</p>;
     const p = data.product;
+    const labels = context.labels;
     return (
       <section className="ts-pdp">
         <div className="ts-pdp__media">
@@ -353,6 +361,10 @@ export const productDetail = defineComponent({
         <div className="ts-pdp__info">
           {p.brand && <p className="ts-card__brand">{p.brand}</p>}
           <h1 className="ts-pdp__name">{p.name}</h1>
+          {labels?.itemNumber && <p className="ts-pdp__sku">{labels.itemNumber} {p.slug}</p>}
+          {(labels?.inStock || labels?.outOfStock) && (
+            <p className={`ts-pdp__stock ${p.inStock ? 'is-in' : 'is-out'}`}>{p.inStock ? labels.inStock : labels.outOfStock}</p>
+          )}
           <p className="ts-price ts-price--large">
             {formatMoney(p.price)}
             {p.listPrice && <s className="ts-price__list">{formatMoney(p.listPrice)}</s>}
@@ -365,7 +377,7 @@ export const productDetail = defineComponent({
               <input type="number" name="quantity" defaultValue={1} min={1} max={20} />
             </label>
             <button className="ts-button" type="submit" disabled={!p.inStock}>
-              {p.inStock ? props.addToCartLabel : 'Sold out'}
+              {p.inStock ? props.addToCartLabel : (labels?.outOfStock ?? 'Sold out')}
             </button>
           </form>
           {props.showDescription && p.description && <RichContent text={p.description} className="ts-pdp__desc" />}

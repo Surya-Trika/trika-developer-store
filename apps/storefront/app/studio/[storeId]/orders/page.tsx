@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { formatMoney } from '@trika/commerce-sdk';
 import { adapterFor, getStore } from '../../../../lib/stores';
+import { requireStoreAccess } from '../../../../lib/studio-access';
 import { BackButton } from '../../back-button';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,7 @@ export const metadata: Metadata = { title: 'Orders | Studio' };
 /** Orders in the built-in OMS. Stores on VTEX or Kibo see their orders in the platform's own admin. */
 export default async function OrdersPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
+  await requireStoreAccess(storeId);
   const store = await getStore(storeId);
   if (!store) notFound();
   const adapter = await adapterFor(store).catch(() => null);

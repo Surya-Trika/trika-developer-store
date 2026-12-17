@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { isGoogleOAuthConfigured } from '../../../../lib/auth';
+import { googleOAuthConfig } from '../../../../lib/auth';
 
 export async function GET(request: NextRequest) {
-  if (!isGoogleOAuthConfigured()) {
+  const { configured, clientId } = await googleOAuthConfig();
+  if (!configured || !clientId) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
-  const clientId = process.env['GOOGLE_CLIENT_ID']!;
   const redirectUri = new URL('/api/auth/callback/google', request.url).toString();
   const params = new URLSearchParams({
     client_id: clientId,

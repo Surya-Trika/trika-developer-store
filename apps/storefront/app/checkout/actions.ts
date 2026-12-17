@@ -1,10 +1,9 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { adapterFor } from '../../lib/stores';
-import { cartCookie, currentStore } from '../../lib/request';
+import { clearCartId, currentCartId, currentStore } from '../../lib/request';
 
 const CheckoutSchema = z.object({
   email: z.email('Enter a valid email'),
@@ -28,8 +27,7 @@ export async function placeOrderAction(formData: FormData): Promise<void> {
   const d = parsed.data;
   if (!store.checkout.payments.includes(d.paymentMethod as never)) redirect('/checkout?error=Choose%20a%20payment%20method');
 
-  const jar = await cookies();
-  const cartId = jar.get(cartCookie(store.id))?.value;
+  const cartId = await currentCartId(store.id);
   const adapter = await adapterFor(store);
   if (!cartId || !adapter.placeOrder) redirect('/cart');
 
@@ -44,6 +42,6 @@ export async function placeOrderAction(formData: FormData): Promise<void> {
   } catch (error) {
     redirect(`/checkout?error=${encodeURIComponent((error as Error).message.slice(0, 160))}`);
   }
-  jar.delete(cartCookie(store.id));
+  await clearCartId(store.id);
   redirect(`/order/${orderId}`);
 }

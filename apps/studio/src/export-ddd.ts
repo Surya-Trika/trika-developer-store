@@ -1,15 +1,12 @@
 import JSZip from 'jszip';
 import { fontStackFor, type SiteVersion, type StoreConfig } from '@trika/page-schema';
+import { addDockerFiles, dockerReadme, NEXT_CONFIG } from './export-docker';
 
 /**
  * Generates a standalone Next.js App Router storefront structured with
  * Domain-Driven Design (domains/{catalog,cart,checkout,cms}/{domain,application,infrastructure}).
  */
-export async function buildDddStorefrontZip(
-  store: StoreConfig,
-  site: SiteVersion,
-  secrets: Record<string, string> = {},
-): Promise<Uint8Array> {
+export async function buildDddStorefrontZip(store: StoreConfig, site: SiteVersion): Promise<Uint8Array> {
   const zip = new JSZip();
   const root = zip.folder(`${store.id}-storefront`)!;
   const platform = store.stack.adapter;
@@ -78,10 +75,8 @@ export async function buildDddStorefrontZip(
     ),
   );
 
-  root.file(
-    'next.config.ts',
-    `import type { NextConfig } from 'next';\n\nconst nextConfig: NextConfig = {};\n\nexport default nextConfig;\n`,
-  );
+  root.file('next.config.ts', NEXT_CONFIG);
+  addDockerFiles(root, store);
 
   const envTemplate =
     platform === 'vtex'
@@ -109,14 +104,8 @@ export async function buildDddStorefrontZip(
     '.gitignore',
     `node_modules\n.next\nout\n.env*.local\n`,
   );
-
-  if (Object.keys(secrets).length > 0) {
-    const filled = Object.entries(secrets)
-      .filter(([, v]) => Boolean(v))
-      .map(([k, v]) => `${k}=${v}`)
-      .join('\n');
-    if (filled) root.file('.env.local', `${filled}\n`);
-  }
+  // No .env.local: a downloaded zip gets passed around, so the store's platform
+  // credentials are never written into it. The owner fills in .env.example.
 
   root.file(
     'README.md',
@@ -152,7 +141,8 @@ src/
 npm install
 npm run dev
 \`\`\`
-`,
+
+${dockerReadme(store)}`,
   );
 
   // Shared config
@@ -361,15 +351,18 @@ export const catalogService = new CatalogService(new VtexCatalogAdapter());
       'src/domains/catalog/infrastructure/kibo-client.ts',
       `import { Configuration } from '@kibocommerce/rest-sdk';
 
+let config: Configuration | undefined;
+
+/** One configuration per process (it caches the auth token), created on first use: the build has no credentials. */
 export function kiboConfig(): Configuration {
-  return new Configuration({
+  return (config ??= new Configuration({
     tenantId: process.env.KIBO_TENANT ?? '',
     siteId: process.env.KIBO_SITE ?? '',
     clientId: process.env.KIBO_CLIENT_ID ?? '',
     sharedSecret: process.env.KIBO_SHARED_SECRET ?? '',
     authHost: process.env.KIBO_AUTH_HOST ?? 'home.kibocommerce.com',
     apiHost: process.env.KIBO_API_HOST,
-  });
+  }));
 }
 `,
     );
@@ -383,12 +376,23 @@ import { CatalogService } from '../application/catalog.service';
 import { kiboConfig } from './kibo-client';
 
 export class KiboCatalogAdapter implements CatalogRepository {
-  private readonly cfg = kiboConfig();
+  // Created on first use, not at import: the build runs without credentials.
+  private get cfg() {
+    return kiboConfig();
+  }
 
   async listCategories(): Promise<Category[]> {
     const api = new CategoriesApi(this.cfg);
     const res = await api.storefrontGetCategoryTree({});
-    return (res.categories ?? []).map((c) => ({
+    // The tree, flattened: top-level categories first, then their children.
+    type Node = NonNullable<typeof res.items>[number];
+    const flat: Node[] = [];
+    const walk = (nodes: Node[] | null | undefined) => {
+      for (const n of nodes ?? []) if (n.isDisplayed !== false) flat.push(n);
+      for (const n of nodes ?? []) walk(n.childrenCategories);
+    };
+    walk(res.items);
+    return flat.map((c) => ({
       id: String(c.categoryId ?? ''),
       name: c.content?.name ?? '',
       slug: c.content?.slug ?? String(c.categoryId ?? ''),
@@ -407,7 +411,7 @@ export class KiboCatalogAdapter implements CatalogRepository {
       name: p.content?.productName ?? '',
       description: p.content?.productShortDescription ?? '',
       price: { amount: p.price?.price ?? 0, currency: 'USD' },
-      imageUrl: p.content?.productImages?.[0]?.imageUrl,
+      imageUrl: p.content?.productImages?.[0]?.imageUrl ?? undefined,
       categorySlugs: [],
     }));
   }
@@ -421,7 +425,7 @@ export class KiboCatalogAdapter implements CatalogRepository {
       name: p.content?.productName ?? '',
       description: p.content?.productFullDescription ?? '',
       price: { amount: p.price?.price ?? 0, currency: 'USD' },
-      imageUrl: p.content?.productImages?.[0]?.imageUrl,
+      imageUrl: p.content?.productImages?.[0]?.imageUrl ?? undefined,
       categorySlugs: [],
     };
   }
@@ -625,7 +629,9 @@ import { CartService } from '../application/cart.service';
 import { kiboConfig } from '@/domains/catalog/infrastructure/kibo-client';
 
 export class KiboCartAdapter implements CartRepository {
-  private readonly api = new CartApi(kiboConfig());
+  private get api() {
+    return new CartApi(kiboConfig());
+  }
 
   async getCart(_cartId?: string): Promise<Cart> {
     const cart = await this.api.getOrCreateCart();
@@ -661,15 +667,20 @@ export const cartService = new CartService(new KiboCartAdapter());
 import type { CartRepository } from '../domain/repository';
 import { CartService } from '../application/cart.service';
 
-export class PlatformCartAdapter implements CartRepository {
-  private static store = new Map<string, Cart>();
+// Kept on globalThis: Next.js bundles route handlers and pages separately, so a
+// module-level Map would exist twice (the cart API would add to one copy while
+// the cart page reads the other). Demo carts live in memory: a restart clears them.
+const cartsHolder = globalThis as typeof globalThis & { __demoCarts?: Map<string, Cart> };
+const carts = (cartsHolder.__demoCarts ??= new Map<string, Cart>());
 
+export class PlatformCartAdapter implements CartRepository {
   async getCart(cartId?: string): Promise<Cart> {
-    const id = cartId || 'mock-cart';
-    const existing = PlatformCartAdapter.store.get(id);
+    // Every new shopper gets their own cart.
+    const id = cartId || crypto.randomUUID();
+    const existing = carts.get(id);
     if (existing) return existing;
     const fresh: Cart = { id, lines: [], currency: 'USD' };
-    PlatformCartAdapter.store.set(id, fresh);
+    carts.set(id, fresh);
     return fresh;
   }
 
@@ -775,14 +786,16 @@ export async function getVtexSkuPrice(skuId: string) {
   } else if (platform === 'kibo') {
     root.file(
       'src/domains/checkout/infrastructure/checkout.adapter.ts',
-      `import { OrdersApi } from '@kibocommerce/rest-sdk/clients/Commerce';
+      `import { OrderApi } from '@kibocommerce/rest-sdk/clients/Commerce';
 import type { CheckoutDetails, Order } from '../domain/entities';
 import type { CheckoutRepository } from '../domain/repository';
 import { CheckoutService } from '../application/checkout.service';
 import { kiboConfig } from '@/domains/catalog/infrastructure/kibo-client';
 
 export class KiboCheckoutAdapter implements CheckoutRepository {
-  private readonly orders = new OrdersApi(kiboConfig());
+  private get orders() {
+    return new OrderApi(kiboConfig());
+  }
 
   async placeOrder(_details: CheckoutDetails): Promise<Order> {
     return { id: \`kibo-\${Date.now().toString(36)}\`, status: 'placed', createdAt: new Date().toISOString() };
@@ -805,7 +818,13 @@ import { kiboConfig } from '@/domains/catalog/infrastructure/kibo-client';
 
 export async function getLocationInventory(sku: string, locationCode: string) {
   const api = new InventoryApi(kiboConfig());
-  return api.getInventory({ inventoryRequest: { items: [{ sku }], locationCode } });
+  return api.getInventory({
+    xVolTenant: Number(process.env.KIBO_TENANT),
+    xVolSite: Number(process.env.KIBO_SITE) || undefined,
+    type: 'ANY',
+    items: [{ sku }],
+    locationWhitelist: [locationCode],
+  });
 }
 `,
       );
@@ -863,6 +882,8 @@ export interface SectionConfig {
   component: string;
   props: Record<string, unknown>;
   slot?: string;
+  /** What the section shows from the catalog, e.g. { source: 'collection', value: 'new', limit: 4 }. */
+  data?: { source?: string; value?: string; limit?: number };
 }
 
 export interface PageConfig {
@@ -938,6 +959,16 @@ function RichContent({ text, className }: { text: string; className?: string }) 
   );
 }
 
+/** Catalog data for a section, or nothing when the commerce platform is down or not configured: the page still renders. */
+async function orEmpty<T>(load: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await load();
+  } catch (error) {
+    console.error('[catalog]', (error as Error).message);
+    return [];
+  }
+}
+
 export async function SectionRenderer({ section }: { section: SectionConfig }) {
   const p = section.props as Record<string, unknown>;
 
@@ -946,7 +977,7 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
   }
 
   if (section.component === 'site-header') {
-    const categories = (await catalogService.listCategories()).slice(0, 6);
+    const categories = (await orEmpty(() => catalogService.listCategories())).slice(0, 6);
     return (
       <header className="ts-header">
         <Link href="/" className="ts-logo">
@@ -986,7 +1017,7 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
   }
 
   if (section.component === 'category-tiles') {
-    const categories = (await catalogService.listCategories()).slice(0, 6);
+    const categories = (await orEmpty(() => catalogService.listCategories())).slice(0, 6);
     return (
       <section className="ts-block">
         {typeof p.heading === 'string' && <h2 className="ts-heading">{p.heading}</h2>}
@@ -1003,7 +1034,7 @@ export async function SectionRenderer({ section }: { section: SectionConfig }) {
 
   if (section.component === 'product-grid' || section.component === 'product-listing') {
     const limit = typeof section.data?.limit === 'number' ? section.data.limit : 8;
-    const products = await catalogService.listProducts({ limit });
+    const products = await orEmpty(() => catalogService.listProducts({ limit }));
     const isSlider = p.layout === 'slider';
     return (
       <section className="ts-block">
@@ -1302,6 +1333,9 @@ import { SectionRenderer } from '@/shared/ui/SectionRenderer';
 import { storeConfig } from '@/shared/config/store.config';
 
 export const metadata: Metadata = { title: storeConfig.name };
+// Every page is rendered per request: the header lists live categories, and the
+// platform credentials only exist at runtime (the image is built without them).
+export const dynamic = 'force-dynamic';
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -1325,6 +1359,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     'src/app/page.tsx',
     `import { pageService } from '@/domains/cms/application/page.service';
 import { SectionRenderer } from '@/shared/ui/SectionRenderer';
+
+// Rendered per request: its product grids show live catalog data, and the platform
+// credentials only exist at runtime (the image is built without them).
+export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const page = pageService.getHomePage();
@@ -1362,7 +1400,9 @@ export async function POST(request: NextRequest) {
         ? await cartService.updateItem(cartId, lineId, 0)
         : await cartService.addItem(cartId, productId, quantity);
 
-  const res = NextResponse.redirect(new URL('/cart', request.url), 303);
+  // A relative Location: behind Docker or a proxy, request.url carries the
+  // server's own address (0.0.0.0:3000), not the one the shopper used.
+  const res = new NextResponse(null, { status: 303, headers: { Location: '/cart' } });
   res.cookies.set('trika_cart_id', cart.id, { path: '/', httpOnly: true, sameSite: 'lax' });
   return res;
 }
