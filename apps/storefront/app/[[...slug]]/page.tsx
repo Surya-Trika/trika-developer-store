@@ -10,6 +10,7 @@ import { cmsContext } from '../../lib/cms';
 import { matchRoute, resolveSections } from '../../lib/resolve';
 import { LandingPage } from '../landing-page';
 import { NotConnected, StoreShell } from '../store-shell';
+import { canManageStore } from '../../lib/studio-access';
 
 // Every request renders from the store's current selection and published pages.
 export const dynamic = 'force-dynamic';
@@ -61,9 +62,11 @@ export default async function StorePage({ params, searchParams }: Props) {
   const isFromEdit = /\/studio\/[^/]+\/edit/.test(referer);
   const isEmbed = query['embed'] === '1' || (isFromEdit && query['preview'] !== 'live' && embedPreviewCookie === store.id);
   if (isEmbed) query['embed'] = '1';
-  const preview =
+  const wantsDraft =
     query['preview'] === 'draft' ||
     (query['preview'] !== 'live' && (embedPreviewCookie === store.id || (!isEmbed && previewCookie === store.id)));
+  // An unpublished draft is shown only to someone who may manage the store; everyone else sees the live site.
+  const preview = wantsDraft && (await canManageStore(await getSessionUser(), store.id));
   const site = await getSiteForRequest(store, preview);
   const match = matchRoute(slug, site, store);
   if (!match) notFound();

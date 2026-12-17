@@ -2,7 +2,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { StoreConfigSchema, type StoreConfig } from '@trika/page-schema';
 import { adapters, DATA_DIR, emit, forgetStoreConfig, TOPICS } from '@trika/backend-core';
-import { deleteDbStore, listDbStores, upsertDbStore } from './store-db';
+import { deleteDbStore, getDbStoreOwner, listDbStores, upsertDbStore } from './store-db';
 import { loadStoreSecrets } from './secrets';
 
 /** Demo stores that ship with the repo. */
@@ -88,10 +88,28 @@ export async function resolveStore(storeId: string | null, host: string | null):
 export async function addLocalStore(store: StoreConfig, ownerEmail?: string): Promise<void> {
   await upsertDbStore(store, ownerEmail).catch((err) => console.error('upsertDbStore failed:', err));
   const local = await readJsonArray(LOCAL_STORES_FILE);
-  local.push(store);
+  // The owner is kept beside the config (StoreConfigSchema drops it when the store is read), so it works without Postgres.
+  local.push(ownerEmail ? { ...store, ownerEmail: ownerEmail.toLowerCase() } : store);
   await writeJsonArray(LOCAL_STORES_FILE, local);
   await forgetStoreConfig(store.id);
   await emit(TOPICS.stores, { type: 'store.created', storeId: store.id, ownerEmail }, store.id);
+}
+
+/**
+ * Who may manage the store: the email it was created under, from Postgres when
+ * it is set up, else from the local store list. Null for stores with no recorded
+ * owner (the built-in demos, and stores made before owners were kept locally).
+ */
+export async function getStoreOwner(storeId: string): Promise<string | null> {
+  const fromDb = await getDbStoreOwner(storeId).catch((err) => {
+    console.error('getDbStoreOwner failed:', (err as Error).message);
+    return undefined;
+  });
+  if (fromDb) return fromDb;
+  const entry = (await readJsonArray(LOCAL_STORES_FILE)).find((e) => (e as { id?: string })?.id === storeId) as
+    | { ownerEmail?: unknown }
+    | undefined;
+  return typeof entry?.ownerEmail === 'string' && entry.ownerEmail ? entry.ownerEmail.toLowerCase() : null;
 }
 
 /** Replaces a store's config wherever it is kept. */
@@ -101,7 +119,8 @@ async function saveStore(updated: StoreConfig): Promise<void> {
     const entries = await readJsonArray(file);
     const idx = entries.findIndex((e) => (e as { id?: string })?.id === updated.id);
     if (idx >= 0) {
-      entries[idx] = updated;
+      const ownerEmail = (entries[idx] as { ownerEmail?: string }).ownerEmail;
+      entries[idx] = ownerEmail ? { ...updated, ownerEmail } : updated;
       await writeJsonArray(file, entries);
     }
   }

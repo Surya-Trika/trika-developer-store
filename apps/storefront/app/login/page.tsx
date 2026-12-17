@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { getSessionUser, isGoogleOAuthConfigured } from '../../lib/auth';
+import { getSessionUser, isDemoSignInAllowed, isGoogleOAuthConfigured } from '../../lib/auth';
 import { countUserStores, listUsers } from '../../lib/users';
 import { BackButton } from '../studio/back-button';
 import { demoGoogleSignInAction } from './actions';
@@ -29,7 +29,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   const { error } = await searchParams;
   const oauthReady = await isGoogleOAuthConfigured();
-  const savedUsers = oauthReady ? [] : await listUsers().catch(() => []);
+  // The demo sign-in (and its list of recent users) is for development only: see isDemoSignInAllowed.
+  const demoAllowed = !oauthReady && isDemoSignInAllowed();
+  const savedUsers = demoAllowed ? await listUsers().catch(() => []) : [];
 
   return (
     <div className="lp-auth">
@@ -59,6 +61,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <GoogleLogo />
               <span>Continue with Google</span>
             </a>
+          ) : !demoAllowed ? (
+            <p className="lp-auth__note">
+              Sign-in is not set up on this server. Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> to the
+              backend settings to enable Google sign-in.
+            </p>
           ) : (
             <div className="lp-auth__chooser">
               {savedUsers.length > 0 && (

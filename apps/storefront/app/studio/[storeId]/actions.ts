@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { api, seg } from '../../../lib/api';
 import { adapterInfos } from '../../../lib/stores';
+import { requireStoreAccess } from '../../../lib/studio-access';
 
 /** Only same-site paths: returnTo comes from the form, so an absolute URL would be an open redirect. */
 const safePath = (value: string, fallback: string) => (value.startsWith('/') && !value.startsWith('//') ? value : fallback);
@@ -17,6 +18,8 @@ export async function connectStoreAction(formData: FormData) {
   const adapterId = String(formData.get('adapterId') ?? '').trim();
   const returnTo = safePath(String(formData.get('returnTo') ?? '').trim(), `/studio/${storeId}`);
   if (!storeId || !adapterId) return;
+  // Saving an account replaces where the store's data and orders go: only its owner may do that.
+  await requireStoreAccess(storeId);
 
   const info = (await adapterInfos()).find((a) => a.id === adapterId);
   if (!info) return;
@@ -50,6 +53,7 @@ export async function resetPlatformAccountAction(formData: FormData) {
   const adapterId = String(formData.get('adapterId') ?? '').trim();
   const info = (await adapterInfos()).find((a) => a.id === adapterId);
   if (!storeId || !info) return;
+  await requireStoreAccess(storeId);
   await api.post(`/studio/stores/${seg(storeId)}/reset-account`, { adapterId });
   revalidatePath(`/studio/${storeId}`);
   revalidatePath(`/studio/${storeId}/edit`);

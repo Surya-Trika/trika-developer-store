@@ -49,6 +49,10 @@ function echoValues(formData: FormData, stacks: StackOption[]): StudioFormState[
  * the result page shows progress until the store is live.
  */
 export async function createStoreAction(_prev: StudioFormState, formData: FormData): Promise<StudioFormState> {
+  // Every store is created under a signed-in user, who becomes its owner.
+  const user = await getSessionUser();
+  if (!user) redirect('/login');
+
   let stacks: StackOption[];
   try {
     stacks = (await setupOptions()).stacks;
@@ -89,7 +93,6 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
   }
 
   let storeId: string;
-  const user = await getSessionUser();
   try {
     ({ storeId } = await api.post<{ storeId: string }>('/studio/stores', {
       brandName: d.brandName,
@@ -106,12 +109,12 @@ export async function createStoreAction(_prev: StudioFormState, formData: FormDa
       payments: d.payments,
       templateId: d.templateId,
       ai: d.ai,
-      ownerEmail: user?.email,
+      ownerEmail: user.email,
     }));
   } catch (error) {
     return { error: (error as Error).message.slice(0, 300), values: echo() };
   }
   // The wizard remembers the choices for next time (identity). A failure here must not lose the new store.
-  if (user) await saveUserSelection(user.email, echo()).catch((err) => console.error('saveUserSelection failed:', err));
+  await saveUserSelection(user.email, echo()).catch((err) => console.error('saveUserSelection failed:', err));
   redirect(`/studio/${storeId}`);
 }

@@ -3,7 +3,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { LEGACY_USER_COOKIE, type UserSession } from '../../lib/auth';
+import { isDemoSignInAllowed, LEGACY_USER_COOKIE, type UserSession } from '../../lib/auth';
 import { signInUser, signOutUser } from '../../lib/users';
 
 const DemoLoginSchema = z.object({
@@ -12,6 +12,8 @@ const DemoLoginSchema = z.object({
 });
 
 export async function demoGoogleSignInAction(formData: FormData) {
+  // Checked here as well as on the page: a server action can be called without the page that shows it.
+  if (!isDemoSignInAllowed()) redirect('/login?error=demo_disabled');
   const parsed = DemoLoginSchema.safeParse({
     name: formData.get('name') || 'Developer',
     email: formData.get('email') || 'developer@trika.store',

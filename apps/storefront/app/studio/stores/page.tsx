@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '../../../lib/auth';
 import { isBuiltInDemoStore, listStores } from '../../../lib/stores';
+import { filterManageable } from '../../../lib/studio-access';
 import { signOutAction } from '../../login/actions';
 import { BackButton } from '../back-button';
 import { DeleteStoreButton } from './delete-store-button';
@@ -15,7 +16,8 @@ export default async function StudioStoresPage() {
   const user = await getSessionUser();
   if (!user) redirect('/login');
 
-  const stores = (await listStores()).filter((s) => !isBuiltInDemoStore(s.id));
+  // Only the stores this user may manage (their own; every store for admins).
+  const stores = await filterManageable(user, (await listStores()).filter((s) => !isBuiltInDemoStore(s.id)));
 
   return (
     <div className="st">

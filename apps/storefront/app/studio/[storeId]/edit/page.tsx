@@ -6,6 +6,7 @@ import type { Section, SiteVersion } from '@trika/page-schema';
 import { ADDABLE, fieldLabel, fieldsFor } from '../../../../lib/builder/fields';
 import { getBuilderData } from '../../../../lib/site-store';
 import { adapterFor, getStore, storeAccount } from '../../../../lib/stores';
+import { requireStoreAccess } from '../../../../lib/studio-access';
 import { BackButton } from '../../back-button';
 import { connectStoreAction, resetPlatformAccountAction } from '../actions';
 import { KiboAccountPanel } from './kibo-account-panel';
@@ -59,6 +60,7 @@ async function previewPath(storeId: string, page: SiteVersion['pages'][number] |
 
 export default async function BuilderPage({ params, searchParams }: Props) {
   const { storeId } = await params;
+  await requireStoreAccess(storeId);
   const q = await searchParams;
   const store = await getStore(storeId);
   if (!store) notFound();

@@ -3,10 +3,13 @@
 import { redirect } from 'next/navigation';
 import { discardDraft, editDraft, publishDraft, rollback, type EditOp } from '../../../../lib/site-store';
 import { renameStore } from '../../../../lib/stores';
+import { requireStoreAccess } from '../../../../lib/studio-access';
 
 /**
  * Page-builder form actions. The cms service owns the draft: each action
  * sends the form to it, then returns to the editor with a notice or error.
+ * The store id comes from the form, so every action first checks that the
+ * signed-in user may manage that store.
  */
 
 const back = (storeId: string, params: Record<string, string | undefined>) => {
@@ -17,6 +20,7 @@ const back = (storeId: string, params: Record<string, string | undefined>) => {
 /** Applies one edit to the draft, then returns to the editor (on the given tab, if any). */
 async function edit(form: FormData, op: EditOp, returnPage?: string) {
   const storeId = String(form.get('storeId'));
+  await requireStoreAccess(storeId);
   const pageKey = returnPage ?? String(form.get('page') ?? 'home');
   let section: string | undefined = String(form.get('section') ?? '') || undefined;
   let notice: string;
@@ -49,6 +53,7 @@ export async function updateSectionAction(form: FormData) {
 /** Brand & theme: renames the store (studio) when the site name changed, then updates the draft (cms). */
 export async function updateThemeAction(form: FormData) {
   const storeId = String(form.get('storeId'));
+  await requireStoreAccess(storeId);
   const siteName = String(form.get('siteName') ?? '').trim();
   if (siteName.length >= 2) await renameStore(storeId, siteName);
   await edit(form, 'theme');
@@ -61,6 +66,7 @@ export async function addCmsSectionsAction(form: FormData) {
 
 export async function publishAction(form: FormData) {
   const storeId = String(form.get('storeId'));
+  await requireStoreAccess(storeId);
   let version: number;
   try {
     ({ version } = await publishDraft(storeId));
@@ -72,12 +78,14 @@ export async function publishAction(form: FormData) {
 
 export async function discardAction(form: FormData) {
   const storeId = String(form.get('storeId'));
+  await requireStoreAccess(storeId);
   await discardDraft(storeId);
   redirect(back(storeId, { notice: 'Draft discarded' }));
 }
 
 export async function rollbackAction(form: FormData) {
   const storeId = String(form.get('storeId'));
+  await requireStoreAccess(storeId);
   const version = Number(form.get('version'));
   let published: number;
   try {

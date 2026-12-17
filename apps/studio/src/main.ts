@@ -18,6 +18,7 @@ import {
   adapterSettingsFor,
   deleteStore,
   getStore,
+  getStoreOwner,
   isBuiltInDemoStore,
   listStores,
   markStoreConnected,
@@ -77,6 +78,13 @@ const CreateStoreBody = z.object({
 });
 
 /** Checks the input and the platform connection, then queues the AI generation. 202: poll /generation. */
+/** Who may manage the store (the storefront checks it before every Studio page and action). */
+app.get('/stores/:storeId/owner', async (request) => {
+  const { storeId } = StoreParams.parse(request.params);
+  if (!(await getStore(storeId))) throw notFound(`Store "${storeId}" not found`);
+  return { ownerEmail: await getStoreOwner(storeId), demo: isBuiltInDemoStore(storeId) };
+});
+
 app.post('/stores', async (request, reply) => {
   const input = CreateStoreBody.parse(request.body);
   const queued = await queueStoreCreation(input);
@@ -179,11 +187,9 @@ app.get('/stores/:storeId/export', async (request, reply) => {
   const { storeId } = StoreParams.parse(request.params);
   const store = await getStore(storeId);
   if (!store) throw notFound(`Store "${storeId}" not found`);
-  const [site, secrets] = await Promise.all([
-    serviceClient('cms').get<SiteVersion>(`/stores/${storeId}/site`),
-    store.stack.hasCredentials ? loadStoreSecrets(store.id).catch(() => ({})) : Promise.resolve({}),
-  ]);
-  const bytes = await buildDddStorefrontZip(store, site, secrets);
+  // The zip never carries the store's platform credentials (see buildDddStorefrontZip).
+  const site = await serviceClient('cms').get<SiteVersion>(`/stores/${storeId}/site`);
+  const bytes = await buildDddStorefrontZip(store, site);
   return reply
     .header('content-type', 'application/zip')
     .header('content-disposition', `attachment; filename="${store.id}-ddd-storefront.zip"`)

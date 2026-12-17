@@ -27,6 +27,15 @@ export async function isGoogleOAuthConfigured(): Promise<boolean> {
   return (await googleOAuthConfig()).configured;
 }
 
+/**
+ * The demo sign-in takes any name and email without a password, so it is only
+ * for development: in production it is off unless ALLOW_DEMO_SIGN_IN=true (for
+ * a throwaway demo deployment). Otherwise anyone could sign in as a store's owner.
+ */
+export function isDemoSignInAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env['ALLOW_DEMO_SIGN_IN'] === 'true';
+}
+
 /** The Studio user signed in to this browser, or null. */
 export async function getSessionUser(): Promise<UserSession | null> {
   return (await getSession())?.user ?? null;

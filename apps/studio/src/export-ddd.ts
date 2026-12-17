@@ -5,11 +5,7 @@ import { fontStackFor, type SiteVersion, type StoreConfig } from '@trika/page-sc
  * Generates a standalone Next.js App Router storefront structured with
  * Domain-Driven Design (domains/{catalog,cart,checkout,cms}/{domain,application,infrastructure}).
  */
-export async function buildDddStorefrontZip(
-  store: StoreConfig,
-  site: SiteVersion,
-  secrets: Record<string, string> = {},
-): Promise<Uint8Array> {
+export async function buildDddStorefrontZip(store: StoreConfig, site: SiteVersion): Promise<Uint8Array> {
   const zip = new JSZip();
   const root = zip.folder(`${store.id}-storefront`)!;
   const platform = store.stack.adapter;
@@ -110,13 +106,8 @@ export async function buildDddStorefrontZip(
     `node_modules\n.next\nout\n.env*.local\n`,
   );
 
-  if (Object.keys(secrets).length > 0) {
-    const filled = Object.entries(secrets)
-      .filter(([, v]) => Boolean(v))
-      .map(([k, v]) => `${k}=${v}`)
-      .join('\n');
-    if (filled) root.file('.env.local', `${filled}\n`);
-  }
+  // No .env.local: a downloaded zip gets passed around, so the store's platform
+  // credentials are never written into it. The owner fills in .env.example.
 
   root.file(
     'README.md',

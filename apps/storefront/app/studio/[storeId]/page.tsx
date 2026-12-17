@@ -1,7 +1,9 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { api, orNull, seg } from '../../../lib/api';
+import { getSessionUser } from '../../../lib/auth';
 import { getStore } from '../../../lib/stores';
+import { canManageStore } from '../../../lib/studio-access';
 import type { GenerationStatus } from '../../../lib/studio-types';
 import { BackButton } from '../back-button';
 
@@ -29,6 +31,11 @@ export default async function StudioResult({ params }: { params: Promise<{ store
     getStore(storeId),
     orNull(api.get<GenerationStatus>(`/studio/stores/${seg(storeId)}/generation`)),
   ]);
+  // While the store is being generated it has no record yet, so signing in is enough to watch the progress;
+  // once it exists, only someone who may manage it sees this page.
+  const user = await getSessionUser();
+  if (!user) redirect('/login');
+  if (store && !(await canManageStore(user, storeId))) notFound();
 
   if (!store) {
     if (generation?.status === 'pending') {
